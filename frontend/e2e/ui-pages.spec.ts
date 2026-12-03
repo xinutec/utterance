@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 // The fleet-shared layout harness (@xinutec/ui-harness), from node_modules.
 import {
+  expectBackGoesUp,
   expectCleanLayout,
   expectNoStarvedText,
   expectNoOccludedControls,
@@ -246,6 +247,10 @@ for (const { route, url } of screens(
   routesFrom("e2e/routes.json"),
   { id: META.id },
 )) {
+  test(`back from ${route} as the first screen goes up`, async ({ page }) => {
+    await mockApi(page);
+    await expectBackGoesUp(page, url);
+  });
   test(`${route} lays out cleanly @ phone width`, async ({ page }, testInfo) => {
     await mockApi(page);
     await page.goto(url);
