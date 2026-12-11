@@ -541,7 +541,7 @@ pub async fn render(
     let bytes = blocking(move || {
         let (score, tuning) = build_score(&app, &id, &params, &query)?;
         tracing::info!(
-            "rendered {} as {} notes, {} consonants and {} field voices in a {}-degree scale",
+            "rendered {:?} as {} notes, {} consonants and {} field voices in a {}-degree scale",
             id,
             score.events.len(),
             score.noise.len(),

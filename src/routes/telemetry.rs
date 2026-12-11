@@ -80,8 +80,8 @@ pub async fn record(Json(events): Json<Vec<TelemetryEvent>>) -> StatusCode {
     for e in events.into_iter().take(MAX_EVENTS) {
         let label = one_line(&e.label.unwrap_or_default(), MAX_LABEL);
         tracing::info!(
-            kind = %e.kind,
-            path = %e.path,
+            kind = %one_line(&e.kind, MAX_LABEL),
+            path = %one_line(&e.path, MAX_LABEL),
             label = %label,
             at = e.at,
             "client-event"
