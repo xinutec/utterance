@@ -100,6 +100,7 @@ in  { name = "utterance"
         , name = "frontend unit tests"
         , cwd = "frontend"
         , argv = G.inDevShell [ "pnpm", "test" ]
+        , report = Some G.Report.Ng
         , env = G.nonInteractive # toMap { NG_BUILD_MAX_WORKERS = "1" }
         , timeout_s = 1800
         }
