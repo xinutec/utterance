@@ -21,7 +21,7 @@ use utterance_analysis::voiceprint::Voiceprint;
 use crate::compose::field_score;
 use crate::params::{self, Params};
 use crate::score::{Field, Score};
-use crate::streams::{self, DRIFT_FRAMES, LEVEL_FRAMES, ROOT_FRAMES};
+use crate::streams::Streams;
 use crate::voice::Voice;
 
 /// Voices the field sounds with by default: a texture, each voice still audible.
@@ -50,36 +50,23 @@ pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Fi
 
     let frames = vp.frame.count;
 
-    // Every stream at its own timescale: the field moves at several rates at once.
-    let drift = streams::smooth(&streams::filled(&vp.pitch.hz), DRIFT_FRAMES);
-    let (open_raw, front_raw) = streams::vowel(vp, voice);
-    let open = streams::smooth(&open_raw, ROOT_FRAMES);
-    let front = streams::smooth(&front_raw, ROOT_FRAMES);
-    let level = streams::smooth(&streams::level(vp), LEVEL_FRAMES);
-    let bright = streams::smooth(&streams::brightness(vp, voice), ROOT_FRAMES);
-    let depth = streams::smooth(&streams::depth(vp, voice), ROOT_FRAMES);
-    // Flux at the fastest timescale, or it becomes another loudness curve.
-    let stir = streams::smooth(&vp.events.flux, LEVEL_FRAMES);
+    let heard = Streams::read(vp, voice, params.air);
 
     let mut voices = vec![vec![0.0f32; frames]; params.voices];
     let mut gains = vec![vec![0.0f32; frames]; params.voices];
-    let mut colour = vec![0.0f32; frames];
-    let breath = streams::breath(vp, params.air);
 
     for i in 0..frames {
-        // The speaker's prosody as a slow transposition, against their habitual
-        // pitch (the profile's tonic), not this take's median — against its own
-        // median, a take spoken entirely higher would make identical music.
-        let drift_octaves = (drift[i] / voice.tonic_hz).max(0.01).log2() * params.drift;
-        let root_octaves = front[i].clamp(0.0, 1.0) * params.reach;
+        // The speaker's prosody as a slow transposition.
+        let drift_octaves = heard.drift_octaves[i] * params.drift;
+        let root_octaves = heard.front[i] * params.reach;
         let base = voice.tonic_hz * 2f32.powf(drift_octaves + root_octaves);
 
         // An open vowel spreads the voices apart, a closed one gathers them.
-        let spread = 1.0 + open[i].clamp(0.0, 1.0);
+        let spread = 1.0 + heard.open[i];
 
         // F3 shapes the chord, centred on the speaker's range: high opens the
         // top, low clusters it.
-        let skew = (depth[i].clamp(0.0, 1.0) - 0.5) * 2.0 * params.voicing;
+        let skew = heard.mouth[i] * params.voicing;
         let top = (params.voices - 1).max(1) as f32;
 
         for v in 0..params.voices {
@@ -92,18 +79,16 @@ pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Fi
             let octave = (step / choices) as f32;
             voices[v][i] = base * 2f32.powf(octave) * degree.ratio;
 
-            gains[v][i] = voice_gain(level[i], stir[i], v, &params, 1.0);
+            gains[v][i] = voice_gain(heard.level[i], heard.stir[i], v, &params, 1.0);
         }
-
-        colour[i] = bright[i].clamp(0.0, 1.0);
     }
 
     Some(Field {
         hop_s: vp.frame.hop_s,
         voices,
         gains,
-        colour,
-        breath,
+        colour: heard.colour,
+        breath: heard.breath,
     })
 }
 

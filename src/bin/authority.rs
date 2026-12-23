@@ -8,6 +8,7 @@
 //! | roughness | beating between voices' partials | bind |
 //! | balance | how the chord's loudness is distributed | voicing, articulation |
 //! | colour | position on the timbre palette | articulation |
+//! | breath | how much of the tone is air | air |
 //! | noise | loudness of the unpitched material | consonants |
 //! | ring | how long one chord holds, in seconds | hold, reach |
 //!
@@ -57,6 +58,8 @@ struct Change {
     balance: f32,
     /// Change in position on the timbre palette, 0..1.
     colour: f32,
+    /// Change in how much of the tone is breath, 0..1.
+    breath: f32,
     /// Change in how long one chord holds, in seconds.
     ring_s: f32,
     /// Change in the loudness of the unpitched material, 0..1 — its own axis,
@@ -73,6 +76,7 @@ impl Change {
             || self.roughness > 0.01
             || self.balance > 0.01
             || self.colour > 0.01
+            || self.breath > 0.01
             || self.ring_s.abs() > 0.05
             || self.noise > 0.01
     }
@@ -173,6 +177,7 @@ fn difference(a: &Field, b: &Field) -> Change {
     }));
 
     let colour = mean(at.iter().map(|&i| (a.colour[i] - b.colour[i]).abs()));
+    let breath = mean(at.iter().map(|&i| (a.breath[i] - b.breath[i]).abs()));
 
     Change {
         pitch_cents,
@@ -180,6 +185,7 @@ fn difference(a: &Field, b: &Field) -> Change {
         roughness,
         balance,
         colour,
+        breath,
         ring_s: 0.0,
         noise: 0.0,
     }
@@ -274,8 +280,8 @@ fn main() -> anyhow::Result<()> {
     for mapping in CONTINUOUS.iter().copied() {
         println!("{}", mapping.name());
         println!(
-            "  {:<14} {:>9} {:>9} {:>10} {:>8} {:>7} {:>7} {:>8}",
-            "knob", "pitch", "typical", "roughness", "balance", "colour", "noise", "ring"
+            "  {:<14} {:>9} {:>9} {:>10} {:>8} {:>7} {:>7} {:>7} {:>8}",
+            "knob", "pitch", "typical", "roughness", "balance", "colour", "breath", "noise", "ring"
         );
 
         let mut silent = Vec::new();
@@ -316,13 +322,14 @@ fn main() -> anyhow::Result<()> {
 
         for (name, c) in &rows {
             println!(
-                "  {:<14} {:>8.0}¢ {:>8.0}¢ {:>9.0}% {:>7.0}% {:>6.0}% {:>6.0}% {:>+7.2}s  {}",
+                "  {:<14} {:>8.0}¢ {:>8.0}¢ {:>9.0}% {:>7.0}% {:>6.0}% {:>6.0}% {:>6.0}% {:>+7.2}s  {}",
                 name,
                 c.pitch_cents,
                 c.pitch_typical,
                 c.roughness * 100.0,
                 c.balance * 100.0,
                 c.colour * 100.0,
+                c.breath * 100.0,
                 c.noise * 100.0,
                 c.ring_s,
                 if c.audible() { "" } else { "<- nothing" },

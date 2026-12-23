@@ -19,6 +19,60 @@ pub const ROOT_FRAMES: usize = 20;
 /// fluttering at the syllable rate.
 pub const LEVEL_FRAMES: usize = 8;
 
+/// Every stream the continuous mappings read, each smoothed at its own timescale
+/// so the field moves at several rates at once. Built once here, so the mappings
+/// hear the same voice and differ only in what they make of it.
+pub struct Streams {
+    /// Octaves the voice sits from its habitual pitch (the profile's tonic).
+    /// Against the take's own median instead, a take spoken entirely higher
+    /// would make identical music.
+    pub drift_octaves: Vec<f32>,
+    /// Vowel openness, 0..1.
+    pub open: Vec<f32>,
+    /// Vowel frontness, 0..1.
+    pub front: Vec<f32>,
+    /// Mouth shape from F3, -1..1 about the middle of the speaker's range.
+    pub mouth: Vec<f32>,
+    /// Tone colour, 0..1.
+    pub colour: Vec<f32>,
+    /// Loudness, 0..1.
+    pub level: Vec<f32>,
+    /// How fast the spectrum is changing. Smoothed least, or it becomes another
+    /// loudness curve.
+    pub stir: Vec<f32>,
+    /// Fraction of the tone that is breath, with `air` applied ([`breath`]).
+    pub breath: Vec<f32>,
+}
+
+impl Streams {
+    /// Read `vp` as this speaker's voice.
+    pub fn read(vp: &Voiceprint, voice: &Voice, air: f32) -> Self {
+        let unit = |values: &[f32], window| -> Vec<f32> {
+            smooth(values, window)
+                .into_iter()
+                .map(|v| v.clamp(0.0, 1.0))
+                .collect()
+        };
+        let (open, front) = vowel(vp, voice);
+        Self {
+            drift_octaves: smooth(&filled(&vp.pitch.hz), DRIFT_FRAMES)
+                .into_iter()
+                .map(|hz| (hz / voice.tonic_hz).max(0.01).log2())
+                .collect(),
+            open: unit(&open, ROOT_FRAMES),
+            front: unit(&front, ROOT_FRAMES),
+            mouth: unit(&depth(vp, voice), ROOT_FRAMES)
+                .into_iter()
+                .map(|d| (d - 0.5) * 2.0)
+                .collect(),
+            colour: unit(&brightness(vp, voice), ROOT_FRAMES),
+            level: smooth(&level(vp), LEVEL_FRAMES),
+            stir: smooth(&vp.events.flux, LEVEL_FRAMES),
+            breath: breath(vp, air),
+        }
+    }
+}
+
 /// Vowel position per frame as (openness, frontness), 0..1 in the speaker's
 /// space. A gap carries the last position forward: a consonant does not move the
 /// vowel to the middle of the chart.
@@ -111,7 +165,7 @@ pub fn level(vp: &Voiceprint) -> Vec<f32> {
 }
 
 /// Breath fraction at one frame, from how periodic the voice was there.
-pub fn breath_at(vp: &Voiceprint, i: usize) -> f32 {
+fn breath_at(vp: &Voiceprint, i: usize) -> f32 {
     breath_from(vp.pitch.aperiodicity.get(i).copied().unwrap_or_default())
 }
 

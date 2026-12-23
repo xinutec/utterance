@@ -19,7 +19,7 @@ use crate::field::voice_gain;
 use crate::lattice::{Lattice, Triangle, Walk};
 use crate::params::{self, Params};
 use crate::score::{Field, Score};
-use crate::streams::{self, DRIFT_FRAMES, LEVEL_FRAMES, ROOT_FRAMES};
+use crate::streams::Streams;
 use crate::voice::Voice;
 
 /// Cells of lattice a vowel crosses at `reach = 1`: a handful of chords from one
@@ -62,34 +62,32 @@ pub fn harmonic_path(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<V
     if vp.frame.count == 0 {
         return None;
     }
+    Some(walk(
+        &Streams::read(vp, voice, params.air),
+        vp.frame.hop_s,
+        params,
+    ))
+}
 
-    let (open_raw, front_raw) = streams::vowel(vp, voice);
-    let open = streams::smooth(&open_raw, ROOT_FRAMES);
-    let front = streams::smooth(&front_raw, ROOT_FRAMES);
-
+/// The walk the vowel takes across the lattice, one triangle per frame. Needs at
+/// least one frame to start from.
+fn walk(heard: &Streams, hop_s: f32, params: Params) -> Vec<Triangle> {
     // Stateful — holding a chord means remembering it — and still deterministic.
     let span = CELLS_PER_REACH * params.reach;
-    let position = |i: usize| {
-        (
-            (front[i].clamp(0.0, 1.0) - 0.5) * span,
-            (open[i].clamp(0.0, 1.0) - 0.5) * span,
-        )
-    };
+    let position = |i: usize| ((heard.front[i] - 0.5) * span, (heard.open[i] - 0.5) * span);
     let (x0, y0) = position(0);
     let mut walk = Walk::start(x0, y0);
 
     // Seconds to frames against this take's hop, rounded so the slider's bottom
     // step still means one frame.
-    let dwell_frames = (params.settle / vp.frame.hop_s.max(f32::EPSILON)).round() as usize;
+    let dwell_frames = (params.settle / hop_s.max(f32::EPSILON)).round() as usize;
 
-    Some(
-        (0..vp.frame.count)
-            .map(|i| {
-                let (x, y) = position(i);
-                walk.step(x, y, params.hold, dwell_frames)
-            })
-            .collect(),
-    )
+    (0..heard.front.len())
+        .map(|i| {
+            let (x, y) = position(i);
+            walk.step(x, y, params.hold, dwell_frames)
+        })
+        .collect()
 }
 
 /// Build the lattice field with the knobs set explicitly, or `None` when the
@@ -99,32 +97,27 @@ pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Fi
     // Laid out on the speaker's own scale; `bind` is applied to each sounding
     // pitch (`params::bind_cents_toward_equal` says why).
     let lattice = Lattice::from_tuning(&voice.tuning).ok()?;
-    let path = harmonic_path(vp, voice, params)?;
-
     let frames = vp.frame.count;
-    let drift = streams::smooth(&streams::filled(&vp.pitch.hz), DRIFT_FRAMES);
-    let level = streams::smooth(&streams::level(vp), LEVEL_FRAMES);
-    let bright = streams::smooth(&streams::brightness(vp, voice), ROOT_FRAMES);
-    let depth = streams::smooth(&streams::depth(vp, voice), ROOT_FRAMES);
-    let stir = streams::smooth(&vp.events.flux, LEVEL_FRAMES);
+    if frames == 0 {
+        return None;
+    }
+    let heard = Streams::read(vp, voice, params.air);
+    let path = walk(&heard, vp.frame.hop_s, params);
 
     let mut voices = vec![vec![0.0f32; frames]; params.voices];
     let mut gains = vec![vec![0.0f32; frames]; params.voices];
-    let mut colour = vec![0.0f32; frames];
-    let breath = streams::breath(vp, params.air);
 
     for i in 0..frames {
         let here = path[i];
 
-        // The speaker's prosody as a slow transposition, against their habitual
-        // pitch as in `field`.
-        let drift_octaves = (drift[i] / voice.tonic_hz).max(0.01).log2() * params.drift;
+        // The speaker's prosody as a slow transposition, as in `field`.
+        let drift_octaves = heard.drift_octaves[i] * params.drift;
         let base = voice.tonic_hz * 2f32.powf(drift_octaves);
 
         // F3 tips the chord's weight rather than its spelling: pitch here moves
         // in lattice steps, so F3 reaching the harmony would be silent and then
         // jump, where balance is continuous. Centred on the speaker's F3 range.
-        let lean = (depth[i].clamp(0.0, 1.0) - 0.5) * 2.0 * params.voicing;
+        let lean = heard.mouth[i] * params.voicing;
         let top = (params.voices - 1).max(1) as f32;
         let gap = (CLOSE_POSITION_CENTS * params.spacing as f32).min(MAX_SPAN_CENTS / top);
 
@@ -161,18 +154,16 @@ pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Fi
             // Weight tipped toward the top or bottom of the chord, pivoting on
             // the middle so overall loudness stays the envelope's.
             let weighted = (1.0 + LEAN * lean * (v as f32 / top - 0.5) * 2.0).max(0.0);
-            gains[v][i] = voice_gain(level[i], stir[i], v, &params, weighted);
+            gains[v][i] = voice_gain(heard.level[i], heard.stir[i], v, &params, weighted);
         }
-
-        colour[i] = bright[i].clamp(0.0, 1.0);
     }
 
     Some(Field {
         hop_s: vp.frame.hop_s,
         voices,
         gains,
-        colour,
-        breath,
+        colour: heard.colour,
+        breath: heard.breath,
     })
 }
 
