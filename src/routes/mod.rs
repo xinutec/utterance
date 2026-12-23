@@ -70,13 +70,9 @@ fn spa(index: &str, path: &str) -> axum::response::Response {
     }
 }
 
-pub fn router(state: AppState) -> Router {
-    router_with(state, WebAuth::from_env().map(Arc::new))
-}
-
-/// The router with sign-in passed in rather than read from the environment, so
-/// a test's gate does not leak into the others.
-pub fn router_with(state: AppState, auth: Option<Arc<WebAuth>>) -> Router {
+/// The router. Sign-in is passed in rather than read from the environment, so a
+/// test's gate does not leak into the others.
+pub fn router(state: AppState, auth: Option<Arc<WebAuth>>) -> Router {
     let api = Router::new()
         .route("/recordings", post(api::upload).get(api::list))
         .route("/recordings/{id}", get(api::detail).delete(api::delete))

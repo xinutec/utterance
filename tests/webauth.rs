@@ -42,7 +42,7 @@ impl TestApp {
             static_dir: None,
         };
         Self {
-            router: routes::router_with(
+            router: routes::router(
                 AppState::new(cfg, Store::open(&dir).expect("open store")),
                 auth.map(Arc::new),
             ),
@@ -391,11 +391,10 @@ fn every_accepted_return_target_resolves_to_this_site() {
 }
 
 #[tokio::test]
-async fn an_empty_allowlist_admits_any_nextcloud_user() {
-    // An empty list admits anyone — the documented meaning, and a hole if read
-    // the other way.
-    let open = WebAuth::new("secret", "client", "shh", []);
-    assert!(open.permits("anyone"));
+async fn an_empty_allowlist_admits_nobody() {
+    let closed = WebAuth::new("secret", "client", "shh", []);
+    assert!(!closed.permits("anyone"));
+    assert!(!closed.permits(""));
     assert!(gate().permits("user"));
     assert!(!gate().permits("anyone"));
 }
@@ -464,46 +463,59 @@ fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
     }
 }
 
-/// The three that decide whether there is a gate at all.
+/// The four a gate needs.
 fn configured() -> Vec<(&'static str, &'static str)> {
     vec![
         (webauth::SESSION_SECRET_ENV, "s3cret"),
         (webauth::CLIENT_ID_ENV, "client"),
         (webauth::CLIENT_SECRET_ENV, "shh"),
+        (webauth::ALLOWED_USERS_ENV, "user"),
     ]
+}
+
+/// The gate `set` configures.
+fn built(set: &[(&str, &str)]) -> WebAuth {
+    WebAuth::from_vars(vars(set))
+        .expect("a complete configuration")
+        .expect("a gate")
 }
 
 #[test]
 fn nothing_set_means_no_gate() {
-    assert!(WebAuth::from_vars(vars(&[])).is_none());
+    assert!(matches!(WebAuth::from_vars(vars(&[])), Ok(None)));
 }
 
 #[test]
-fn a_half_set_configuration_is_off_rather_than_open() {
-    // A wall that can be bypassed is worse than none: each of the three missing
-    // in turn.
-    for missing in 0..3 {
-        let mut set = configured();
-        let dropped = set.remove(missing);
-        assert!(
-            WebAuth::from_vars(vars(&set)).is_none(),
-            "a gate was built with {} missing",
-            dropped.0
-        );
+fn a_half_set_configuration_is_refused_and_names_what_is_missing() {
+    // Serving without the gate would open every recording to whoever finds the
+    // host. Each of the four in turn, unset and then blank.
+    for i in 0..configured().len() {
+        let mut unset = configured();
+        let (name, _) = unset.remove(i);
+        let mut blank = configured();
+        blank[i].1 = " ";
+        for set in [unset, blank] {
+            let refused = WebAuth::from_vars(vars(&set)).expect_err(name);
+            assert_eq!(refused.missing, [name]);
+            assert!(refused.to_string().contains(name), "{refused}");
+        }
     }
 }
 
 #[test]
-fn an_empty_string_is_not_a_setting() {
-    // A secret exported as "" would sign sessions with the empty key.
+fn an_allowlist_of_only_separators_names_nobody() {
     let mut set = configured();
-    set[0].1 = "";
-    assert!(WebAuth::from_vars(vars(&set)).is_none());
+    set[3].1 = " , ,";
+    let refused = WebAuth::from_vars(vars(&set)).expect_err("a gate that admits nobody");
+    assert_eq!(refused.missing, [webauth::ALLOWED_USERS_ENV]);
 }
 
 #[test]
-fn all_three_set_means_a_gate() {
-    assert!(WebAuth::from_vars(vars(&configured())).is_some());
+fn all_four_set_means_a_gate() {
+    assert!(matches!(
+        WebAuth::from_vars(vars(&configured())),
+        Ok(Some(_))
+    ));
 }
 
 #[test]
@@ -511,7 +523,7 @@ fn a_trailing_slash_does_not_double_up_in_a_url() {
     // A trailing slash would give Nextcloud a `//` path it redirects.
     let mut set = configured();
     set.push((webauth::NC_BASE_URL_ENV, "https://dash.example/"));
-    let auth = WebAuth::from_vars(vars(&set)).expect("configured");
+    let auth = built(&set);
     assert_eq!(
         auth.server_call("/ocs"),
         ("https://dash.example/ocs".into(), None)
@@ -522,7 +534,7 @@ fn a_trailing_slash_does_not_double_up_in_a_url() {
 fn without_an_internal_url_calls_go_to_the_public_one() {
     let mut set = configured();
     set.push((webauth::NC_BASE_URL_ENV, "https://dash.example"));
-    let auth = WebAuth::from_vars(vars(&set)).expect("configured");
+    let auth = built(&set);
     // No `Host` override, because there is only one address in play.
     assert_eq!(
         auth.server_call("/ocs"),
@@ -536,7 +548,7 @@ fn an_internal_url_is_where_the_call_goes_and_the_public_one_is_the_host() {
     let mut set = configured();
     set.push((webauth::NC_BASE_URL_ENV, "https://dash.example"));
     set.push((webauth::NC_INTERNAL_URL_ENV, "http://nextcloud.nc.svc/"));
-    let auth = WebAuth::from_vars(vars(&set)).expect("configured");
+    let auth = built(&set);
     assert_eq!(
         auth.server_call("/ocs"),
         (
@@ -552,7 +564,7 @@ fn an_empty_internal_url_falls_back_rather_than_producing_a_hostless_call() {
     let mut set = configured();
     set.push((webauth::NC_BASE_URL_ENV, "https://dash.example"));
     set.push((webauth::NC_INTERNAL_URL_ENV, ""));
-    let auth = WebAuth::from_vars(vars(&set)).expect("configured");
+    let auth = built(&set);
     assert_eq!(
         auth.server_call("/ocs"),
         ("https://dash.example/ocs".into(), None)
@@ -560,18 +572,12 @@ fn an_empty_internal_url_falls_back_rather_than_producing_a_hostless_call() {
 }
 
 #[test]
-fn an_unset_allowlist_admits_any_nextcloud_user() {
-    let auth = WebAuth::from_vars(vars(&configured())).expect("configured");
-    assert!(auth.permits("anyone"));
-}
-
-#[test]
 fn the_allowlist_is_split_trimmed_and_stripped_of_blanks() {
     // Hand-written in a manifest: spaces and a trailing comma must not refuse
     // the person named.
     let mut set = configured();
-    set.push((webauth::ALLOWED_USERS_ENV, " user, guest ,, "));
-    let auth = WebAuth::from_vars(vars(&set)).expect("configured");
+    set[3].1 = " user, guest ,, ";
+    let auth = built(&set);
     assert!(auth.permits("user"));
     assert!(auth.permits("guest"));
     assert!(!auth.permits(""));

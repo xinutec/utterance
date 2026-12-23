@@ -37,7 +37,10 @@ impl TestApp {
             static_dir: None,
         };
         Self {
-            router: routes::router(AppState::new(cfg, Store::open(&dir).expect("open store"))),
+            router: routes::router(
+                AppState::new(cfg, Store::open(&dir).expect("open store")),
+                None,
+            ),
             dir,
         }
     }

@@ -104,7 +104,7 @@ async fn a_refused_request_is_still_logged() {
     // anything records it — and the requests worth seeing most, the refused
     // ones, would be the only ones missing.
     let dir = std::env::temp_dir().join(format!("utterance-trace-test-{}", std::process::id()));
-    let router = utterance::routes::router_with(
+    let router = utterance::routes::router(
         AppState::new(
             Config {
                 bind_addr: "127.0.0.1:0".into(),

@@ -1,6 +1,8 @@
 //! utterance — derive music from the structure of a voice.
 //! Entry point: open the store, build the router, serve.
 
+use std::sync::Arc;
+
 use anyhow::{Context, Result};
 use tracing_subscriber::EnvFilter;
 use utterance::{
@@ -8,6 +10,7 @@ use utterance::{
     routes,
     state::AppState,
     store::Store,
+    webauth::WebAuth,
 };
 
 #[tokio::main]
@@ -34,6 +37,7 @@ async fn main() -> Result<()> {
         .init();
 
     let cfg = Config::from_env();
+    let auth = WebAuth::from_env()?.map(Arc::new);
     let store = Store::open(&cfg.data_dir)
         .with_context(|| format!("opening the recording store at {}", cfg.data_dir.display()))?;
 
@@ -45,7 +49,7 @@ async fn main() -> Result<()> {
     }
 
     let bind_addr = cfg.bind_addr.clone();
-    let app = routes::router(AppState::new(cfg, store));
+    let app = routes::router(AppState::new(cfg, store), auth);
 
     let listener = tokio::net::TcpListener::bind(&bind_addr)
         .await

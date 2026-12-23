@@ -3,10 +3,10 @@
 //! The app holds recordings of people's voices and accepts uploads and deletions;
 //! on a LAN the network is the gate, on a public hostname it is not.
 //!
-//! The gate goes up only when all of [`SESSION_SECRET_ENV`], [`CLIENT_ID_ENV`]
-//! and [`CLIENT_SECRET_ENV`] are set, so local runs and tests stay open. A
-//! half-set configuration is logged and treated as *off*: a wall with a hole in
-//! it is worse than none, because it is believed.
+//! The gate needs [`SESSION_SECRET_ENV`], [`CLIENT_ID_ENV`],
+//! [`CLIENT_SECRET_ENV`] and [`ALLOWED_USERS_ENV`]. None set means no gate, so
+//! local runs and tests stay open. Some set means somebody wanted one, so the
+//! server refuses to start rather than serve recordings without it.
 //!
 //! Identity only: the OAuth token is used once to ask who signed in, a signed
 //! stateless cookie carries the answer, and an allowlist decides who enters.
@@ -68,8 +68,16 @@ pub struct WebAuth {
     /// is the in-cluster Service, with the public host sent as `Host:`.
     nc_internal_url: String,
     redirect_uri: String,
-    /// Who may enter. Empty means any Nextcloud user this server can see.
+    /// Who may enter; nobody else does.
     allowed_users: BTreeSet<String>,
+}
+
+/// Sign-in was asked for and cannot be raised.
+#[derive(Debug, thiserror::Error)]
+#[error("sign-in is only partly configured; missing or blank: {}", missing.join(", "))]
+pub struct Misconfigured {
+    /// The settings that are unset or blank, by name.
+    pub missing: Vec<&'static str>,
 }
 
 impl WebAuth {
@@ -122,34 +130,44 @@ impl WebAuth {
     /// The name of the cookie [`issue_session`](Self::issue_session) fills.
     pub const COOKIE: &'static str = COOKIE_NAME;
 
-    /// Read the environment, or `None` when sign-in is not configured.
-    pub fn from_env() -> Option<Self> {
+    /// Read the environment: `None` when sign-in is not configured at all.
+    pub fn from_env() -> Result<Option<Self>, Misconfigured> {
         Self::from_vars(|name| std::env::var(name).ok())
     }
 
     /// The same, over an arbitrary lookup, so the decisions below are testable
     /// without `set_var` (unsafe in edition 2024: it races other threads).
-    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Self> {
-        let secret = var(SESSION_SECRET_ENV).filter(|s| !s.is_empty());
-        let client_id = var(CLIENT_ID_ENV).filter(|s| !s.is_empty());
-        let client_secret = var(CLIENT_SECRET_ENV).filter(|s| !s.is_empty());
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, Misconfigured> {
+        let set = |name| var(name).filter(|v| !v.trim().is_empty());
+        let secret = set(SESSION_SECRET_ENV);
+        let client_id = set(CLIENT_ID_ENV);
+        let client_secret = set(CLIENT_SECRET_ENV);
+        let allowed_users: BTreeSet<String> = var(ALLOWED_USERS_ENV)
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string)
+            .collect();
 
-        let present = [&secret, &client_id, &client_secret].map(Option::is_some);
-        if !present.iter().any(|p| *p) {
-            return None;
-        }
-        if !present.iter().all(|p| *p) {
-            // Named, because the question being debugged is "I set the secret
-            // and the wall did not appear".
-            tracing::warn!(
-                "sign-in only partly configured ({SESSION_SECRET_ENV}={}, {CLIENT_ID_ENV}={}, \
-                 {CLIENT_SECRET_ENV}={}) — the gate stays OFF",
-                present[0],
-                present[1],
-                present[2],
-            );
-            return None;
-        }
+        let missing: Vec<&'static str> = [
+            (SESSION_SECRET_ENV, secret.is_none()),
+            (CLIENT_ID_ENV, client_id.is_none()),
+            (CLIENT_SECRET_ENV, client_secret.is_none()),
+            (ALLOWED_USERS_ENV, allowed_users.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(name, absent)| absent.then_some(name))
+        .collect();
+        let (Some(session_secret), Some(client_id), Some(client_secret), false) =
+            (secret, client_id, client_secret, allowed_users.is_empty())
+        else {
+            return if missing.len() == 4 {
+                Ok(None)
+            } else {
+                Err(Misconfigured { missing })
+            };
+        };
 
         let trim_slash = |s: String| s.trim_end_matches('/').to_string();
         let nc_base_url =
@@ -159,21 +177,15 @@ impl WebAuth {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| nc_base_url.clone());
 
-        Some(Self {
-            session_secret: secret?,
-            client_id: client_id?,
-            client_secret: client_secret?,
+        Ok(Some(Self {
+            session_secret,
+            client_id,
+            client_secret,
             nc_base_url,
             nc_internal_url,
             redirect_uri: var(REDIRECT_URI_ENV).unwrap_or_else(|| DEFAULT_REDIRECT_URI.to_string()),
-            allowed_users: var(ALLOWED_USERS_ENV)
-                .unwrap_or_default()
-                .split(',')
-                .map(str::trim)
-                .filter(|u| !u.is_empty())
-                .map(str::to_string)
-                .collect(),
-        })
+            allowed_users,
+        }))
     }
 
     /// The URL, and the `Host` to present, for a call this server makes to
@@ -196,7 +208,7 @@ impl WebAuth {
 
     /// Whether a signed-in Nextcloud user may enter.
     pub fn permits(&self, user_id: &str) -> bool {
-        self.allowed_users.is_empty() || self.allowed_users.contains(user_id)
+        self.allowed_users.contains(user_id)
     }
 
     /// Where the browser is sent to sign in. Nothing here is secret.
@@ -561,8 +573,6 @@ async fn callback(auth: Arc<WebAuth>, headers: &HeaderMap, query: CallbackQuery)
     )
 }
 
-/// A 302 with an optional cookie. Every cookie is `Secure`: a session in clear
-/// text on a shared network is what the gate exists to prevent.
 /// A sign-in that could not be finished, drawn for the browser: `/auth/callback`
 /// is where Nextcloud sends it, and JSON there reads as the app being broken.
 fn sign_in_problem(status: StatusCode, said: &str) -> Response {
@@ -597,6 +607,8 @@ fn callback_problem(status: StatusCode, code: ErrorCode, said: &str) -> Response
     sign_in_problem(status, said)
 }
 
+/// A 302 with an optional cookie. Every cookie is `Secure`: a session in clear
+/// text on a shared network is what the gate exists to prevent.
 fn redirect(location: &str, set_cookie: Option<String>) -> Response {
     let mut response = Response::builder()
         .status(StatusCode::FOUND)
