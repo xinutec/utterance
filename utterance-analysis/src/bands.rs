@@ -17,7 +17,7 @@ use crate::resample::ANALYSIS_RATE;
 
 /// Where the fundamental and the first harmonics live: the band YIN's figure is
 /// already dominated by.
-pub const LOW_HZ: (f32, f32) = (80.0, 1000.0);
+const LOW_HZ: (f32, f32) = (80.0, 1000.0);
 
 /// Where breath noise competes with the harmonics. Above the first two
 /// formants, below the analysis Nyquist.
@@ -29,6 +29,7 @@ const SKIRT_HZ: f32 = 100.0;
 
 /// Aperiodicity of the low band per frame, 0 (periodic) to 1, on voiced frames
 /// only — a period is needed to measure against. Read as a waveform.
+// dev-lint: allow-test-only the reference the high band is checked against
 pub fn low(samples: &[f32], pitch_hz: &[Option<f32>]) -> Vec<Option<f32>> {
     let x: Vec<f32> = analytic(samples, LOW_HZ).iter().map(|z| z.re).collect();
     per_frame(&x, pitch_hz, |w, _| w.to_vec())

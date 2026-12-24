@@ -6,7 +6,15 @@ use utterance_mapping::dissonance::Component;
 use utterance_mapping::lattice::{
     Lattice, NoPlane, Triangle, Walk, generators, settle, triangle_at,
 };
+use utterance_mapping::params::Params;
 use utterance_mapping::tuning::{self, Degree, Tuning};
+
+/// How many points two triangles share: three is the same chord, two a step to a
+/// neighbour, zero a jump.
+fn shared(a: &Triangle, b: &Triangle) -> usize {
+    let theirs = b.corners();
+    a.corners().iter().filter(|c| theirs.contains(c)).count()
+}
 
 /// A harmonic spectrum, as a voice makes.
 fn harmonic() -> Tuning {
@@ -16,7 +24,7 @@ fn harmonic() -> Tuning {
             amplitude: 0.9f32.powi(k),
         })
         .collect();
-    tuning::from_spectrum(&spectrum).expect("a scale")
+    tuning::from_spectrum(&spectrum, Params::default().density).expect("a scale")
 }
 
 /// Partials at `k^1.4`, as a stiff bar has: if this lattice still comes out a
@@ -28,7 +36,7 @@ fn stretched() -> Tuning {
             amplitude: 0.9f32.powi(k),
         })
         .collect();
-    tuning::from_spectrum(&spectrum).expect("a scale")
+    tuning::from_spectrum(&spectrum, Params::default().density).expect("a scale")
 }
 
 #[test]
@@ -198,14 +206,14 @@ fn neighbouring_triangles_share_two_of_their_three_pitches() {
         y: 0,
         up: false,
     };
-    assert_eq!(up.shared_with(&down), 2, "the two halves of one cell");
+    assert_eq!(shared(&up, &down), 2, "the two halves of one cell");
 
     let next = Triangle {
         x: 1,
         y: 0,
         up: true,
     };
-    assert_eq!(down.shared_with(&next), 2, "across a cell boundary");
+    assert_eq!(shared(&down, &next), 2, "across a cell boundary");
 }
 
 #[test]

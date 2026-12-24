@@ -8,7 +8,13 @@
 //! series must change the scale.
 
 use utterance_mapping::dissonance::{self, Component};
-use utterance_mapping::tuning::{self, Tuning, ratio_to_cents};
+use utterance_mapping::params::Params;
+use utterance_mapping::tuning::{self, Tuning};
+
+/// The interval of a frequency ratio, in cents.
+fn ratio_to_cents(ratio: f32) -> f32 {
+    1200.0 * ratio.log2()
+}
 
 /// A harmonic spectrum with amplitudes given by a rolloff function of `k`.
 fn harmonic(f0: f32, count: usize, amplitude: impl Fn(usize) -> f32) -> Vec<Component> {
@@ -87,7 +93,7 @@ fn roughness_peaks_at_a_small_separation() {
 
 #[test]
 fn a_harmonic_spectrum_puts_the_fifth_and_fourth_where_they_belong() {
-    let t = tuning::from_spectrum(&dull(200.0)).unwrap();
+    let t = tuning::from_spectrum(&dull(200.0), Params::default().density).unwrap();
     for (name, ratio) in [("fifth", 3.0 / 2.0), ("fourth", 4.0 / 3.0)] {
         let miss = distance_to_degree(&t, ratio_to_cents(ratio));
         assert!(miss < 6.0, "{name} missed by {miss:.0} cents");
@@ -99,7 +105,7 @@ fn the_fifth_is_the_deepest_note_in_any_harmonic_scale() {
     // 3:2 aligns more partials than any other interval inside the octave, so it
     // should be the firmest place to rest whatever the amplitudes do.
     for spectrum in [dull(200.0), bright(200.0)] {
-        let t = tuning::from_spectrum(&spectrum).unwrap();
+        let t = tuning::from_spectrum(&spectrum, Params::default().density).unwrap();
         let deepest = t
             .degrees
             .iter()
@@ -118,8 +124,8 @@ fn the_amplitude_profile_decides_what_the_scale_contains() {
     // The claim the whole project rests on. These two spectra have partials at
     // identical frequencies and differ *only* in how loud each one is — so any
     // difference in the scale comes from the timbre and nowhere else.
-    let dull_scale = tuning::from_spectrum(&dull(200.0)).unwrap();
-    let bright_scale = tuning::from_spectrum(&bright(200.0)).unwrap();
+    let dull_scale = tuning::from_spectrum(&dull(200.0), Params::default().density).unwrap();
+    let bright_scale = tuning::from_spectrum(&bright(200.0), Params::default().density).unwrap();
 
     assert!(
         bright_scale.degrees.len() > dull_scale.degrees.len() + 2,
@@ -147,13 +153,13 @@ fn a_stretched_spectrum_does_not_make_the_octave_consonant() {
     // The test that stops this being a tautology, and the classic result:
     // octaves are consonant *because* partials are harmonic, not because 2:1 is
     // arithmetically special. Move the partials and the octave roughens.
-    let harmonic_octave = tuning::from_spectrum(&dull(200.0))
+    let harmonic_octave = tuning::from_spectrum(&dull(200.0), Params::default().density)
         .unwrap()
         .degrees
         .last()
         .unwrap()
         .dissonance;
-    let stretched_octave = tuning::from_spectrum(&stretched(200.0))
+    let stretched_octave = tuning::from_spectrum(&stretched(200.0), Params::default().density)
         .unwrap()
         .degrees
         .last()
@@ -173,14 +179,14 @@ fn a_stretched_spectrum_does_not_make_the_octave_consonant() {
 
 #[test]
 fn every_scale_opens_at_the_tonic_and_closes_at_the_octave() {
-    let t = tuning::from_spectrum(&dull(200.0)).unwrap();
+    let t = tuning::from_spectrum(&dull(200.0), Params::default().density).unwrap();
     assert_eq!(t.degrees.first().unwrap().cents, 0.0);
     assert_eq!(t.degrees.last().unwrap().cents, 1200.0);
 }
 
 #[test]
 fn degrees_ascend_and_none_repeats() {
-    let t = tuning::from_spectrum(&bright(180.0)).unwrap();
+    let t = tuning::from_spectrum(&bright(180.0), Params::default().density).unwrap();
     for pair in t.degrees.windows(2) {
         assert!(
             pair[1].cents > pair[0].cents,
@@ -197,7 +203,7 @@ fn a_scale_has_a_workable_number_of_notes() {
     // something. Without it every wobble is a note: the bright spectrum alone
     // has twenty local minima, most of them a thousandth deep.
     for spectrum in [dull(200.0), bright(200.0)] {
-        let t = tuning::from_spectrum(&spectrum).unwrap();
+        let t = tuning::from_spectrum(&spectrum, Params::default().density).unwrap();
         assert!(
             (3..=20).contains(&t.degrees.len()),
             "derived {} degrees, which is not a scale anyone can use",
@@ -211,19 +217,22 @@ fn says_nothing_when_there_is_nothing_to_collide() {
     // One partial has nothing to beat against, so its curve is flat and every
     // interval is equally consonant — true, and useless.
     assert!(
-        tuning::from_spectrum(&[Component {
-            hz: 440.0,
-            amplitude: 1.0
-        }])
+        tuning::from_spectrum(
+            &[Component {
+                hz: 440.0,
+                amplitude: 1.0
+            }],
+            Params::default().density
+        )
         .is_none()
     );
-    assert!(tuning::from_spectrum(&[]).is_none());
+    assert!(tuning::from_spectrum(&[], Params::default().density).is_none());
 }
 
 #[test]
 fn is_a_pure_function_of_its_input() {
     let spectrum = bright(200.0);
-    let a = tuning::from_spectrum(&spectrum).unwrap();
-    let b = tuning::from_spectrum(&spectrum).unwrap();
+    let a = tuning::from_spectrum(&spectrum, Params::default().density).unwrap();
+    let b = tuning::from_spectrum(&spectrum, Params::default().density).unwrap();
     assert_eq!(a.degrees, b.degrees);
 }

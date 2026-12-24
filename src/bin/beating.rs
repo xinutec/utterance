@@ -176,7 +176,7 @@ fn samples(
     voice: &utterance_mapping::voice::Voice,
     params: Params,
 ) -> Vec<f32> {
-    synth::render(&mapping.score_with(vp, voice, params))
+    synth::render(&mapping.score(vp, voice, params))
 }
 
 /// Whether there is anything to hear when the tuning changes.

@@ -57,7 +57,7 @@ pub enum Invocation {
     disable_version_flag = true,
     after_help = environment()
 )]
-struct Cli {
+pub struct Cli {
     /// Print help.
     #[arg(short, long)]
     help: bool,
@@ -66,21 +66,11 @@ struct Cli {
     version: bool,
 }
 
-/// Read the process's command line; see [`invocation`].
-pub fn invocation_from_env() -> Result<Invocation, String> {
-    answer(Cli::try_parse())
-}
-
-/// Read a command line. Installed and run by name, `utterance --help` is how
-/// anyone learns it is configured by environment; an unknown argument is an
+/// What a command line asks for. Installed and run by name, `utterance --help` is
+/// how anyone learns it is configured by environment; an unknown argument is an
 /// error, and every argument is checked, so `--version --sereve` reports the
 /// typo.
-pub fn invocation<I: IntoIterator<Item = String>>(args: I) -> Result<Invocation, String> {
-    let name = env!("CARGO_PKG_NAME").to_string();
-    answer(Cli::try_parse_from(std::iter::once(name).chain(args)))
-}
-
-fn answer(parsed: Result<Cli, clap::Error>) -> Result<Invocation, String> {
+pub fn invocation(parsed: Result<Cli, clap::Error>) -> Result<Invocation, String> {
     let cli =
         parsed.map_err(|e| format!("{}\nTry `{} --help`.", e.render(), env!("CARGO_PKG_NAME")))?;
     if cli.help {

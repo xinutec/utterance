@@ -142,13 +142,3 @@ pub struct Voiceprint {
     /// The shape of the noise, per frame — mostly interesting where unvoiced.
     pub texture: crate::texture::Texture,
 }
-
-impl Voiceprint {
-    /// Timestamp of each frame, in seconds: derived, so it cannot disagree with
-    /// the grid.
-    pub fn frame_times_s(&self) -> Vec<f32> {
-        (0..self.frame.count)
-            .map(|i| Frame(i).time_s(self.frame.hop_s))
-            .collect()
-    }
-}

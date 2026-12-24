@@ -2,7 +2,12 @@
 
 use utterance_mapping::dissonance::Component;
 use utterance_mapping::params::{KnobName, Params, bind_toward_equal};
-use utterance_mapping::tuning::{self, ratio_to_cents};
+use utterance_mapping::tuning;
+
+/// The interval of a frequency ratio, in cents.
+fn ratio_to_cents(ratio: f32) -> f32 {
+    1200.0 * ratio.log2()
+}
 
 /// A bright harmonic spectrum — rich enough to give a scale worth thinning.
 fn spectrum() -> Vec<Component> {
@@ -24,14 +29,17 @@ fn miss(t: &tuning::Tuning, cents: f32) -> f32 {
 
 #[test]
 fn full_bind_leaves_the_speakers_scale_alone() {
-    let t = tuning::from_spectrum(&spectrum()).unwrap();
+    let t = tuning::from_spectrum(&spectrum(), Params::default().density).unwrap();
     assert_eq!(bind_toward_equal(&t, 1.0).degrees, t.degrees);
 }
 
 #[test]
 fn no_bind_lands_every_degree_on_a_tempered_note() {
     // What conventional tuning does to a spectrum that did not ask for it.
-    let t = bind_toward_equal(&tuning::from_spectrum(&spectrum()).unwrap(), 0.0);
+    let t = bind_toward_equal(
+        &tuning::from_spectrum(&spectrum(), Params::default().density).unwrap(),
+        0.0,
+    );
     for d in &t.degrees {
         let off = d.cents - (d.cents / 100.0).round() * 100.0;
         assert!(
@@ -45,7 +53,7 @@ fn no_bind_lands_every_degree_on_a_tempered_note() {
 #[test]
 fn half_bind_sits_between_the_two() {
     // Interpolated in cents: halfway from 386 to 400 is 393.
-    let t = tuning::from_spectrum(&spectrum()).unwrap();
+    let t = tuning::from_spectrum(&spectrum(), Params::default().density).unwrap();
     let just = ratio_to_cents(5.0 / 4.0);
     assert!(miss(&t, just) < 6.0, "no major third to bind");
 
@@ -60,7 +68,10 @@ fn half_bind_sits_between_the_two() {
 fn binding_never_leaves_two_degrees_on_the_same_note() {
     // Degrees that snap to one note would double a voice.
     for bind in [0.0f32, 0.1, 0.3] {
-        let t = bind_toward_equal(&tuning::from_spectrum(&spectrum()).unwrap(), bind);
+        let t = bind_toward_equal(
+            &tuning::from_spectrum(&spectrum(), Params::default().density).unwrap(),
+            bind,
+        );
         for pair in t.degrees.windows(2) {
             assert!(
                 (pair[1].cents - pair[0].cents).abs() >= 1.0,
@@ -74,8 +85,8 @@ fn binding_never_leaves_two_degrees_on_the_same_note() {
 
 #[test]
 fn density_decides_how_many_notes_the_scale_keeps() {
-    let sparse = tuning::from_spectrum_with(&spectrum(), 0.15).unwrap();
-    let dense = tuning::from_spectrum_with(&spectrum(), 0.005).unwrap();
+    let sparse = tuning::from_spectrum(&spectrum(), 0.15).unwrap();
+    let dense = tuning::from_spectrum(&spectrum(), 0.005).unwrap();
     assert!(
         dense.degrees.len() > sparse.degrees.len() + 2,
         "density did nothing: {} against {}",
@@ -91,10 +102,12 @@ fn defaults_reproduce_the_unparameterised_mapping() {
     assert_eq!(d.bind, 1.0);
     assert_eq!(d.density, tuning::MIN_DEPTH);
     assert_eq!(
-        tuning::from_spectrum_with(&spectrum(), d.density)
+        tuning::from_spectrum(&spectrum(), d.density)
             .unwrap()
             .degrees,
-        tuning::from_spectrum(&spectrum()).unwrap().degrees
+        tuning::from_spectrum(&spectrum(), Params::default().density)
+            .unwrap()
+            .degrees
     );
 }
 

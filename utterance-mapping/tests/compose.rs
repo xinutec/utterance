@@ -6,9 +6,14 @@ use utterance_analysis::partials::{Partial, Partials};
 use utterance_analysis::speaker::VowelSpace;
 use utterance_analysis::texture::Texture;
 use utterance_analysis::voiceprint::{Events, Formants, FrameGrid, Pitch, Source, Voiceprint};
-use utterance_mapping::compose::compose;
-use utterance_mapping::score::centroid;
+use utterance_mapping::params::Params;
+use utterance_mapping::score::{Score, centroid};
 use utterance_mapping::voice::Voice;
+
+/// The score with every knob where it starts.
+fn compose(vp: &Voiceprint, voice: &Voice) -> Score {
+    utterance_mapping::compose::compose(vp, voice, Params::default())
+}
 
 /// A speaker whose vowel space is a convenient unit square in Hz.
 fn space() -> VowelSpace {
@@ -51,8 +56,16 @@ fn brighter() -> Partials {
 fn voice() -> Voice {
     let dark = calibration();
     let light = brighter();
-    Voice::from_calibration(&dark, &[&dark, &light], 4.0, space(), None, 120.0)
-        .expect("a rich spectrum gives a voice")
+    Voice::from_calibration(
+        &dark,
+        &[&dark, &light],
+        4.0,
+        space(),
+        None,
+        120.0,
+        Params::default().density,
+    )
+    .expect("a rich spectrum gives a voice")
 }
 
 /// A take with onsets at the given frames, each holding its `(f1, f2)` vowel

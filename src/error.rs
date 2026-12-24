@@ -63,7 +63,8 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    /// Every code, so a test can walk them.
+    /// Every code.
+    // dev-lint: allow-test-only a test that walks them misses none added later
     pub const ALL: [ErrorCode; 14] = [
         ErrorCode::AudioUndecodable,
         ErrorCode::AudioEmpty,

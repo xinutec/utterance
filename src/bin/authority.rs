@@ -299,10 +299,7 @@ fn main() -> anyhow::Result<()> {
                 continue;
             };
 
-            let (lo, hi) = (
-                mapping.score_with(&vp, &va, low),
-                mapping.score_with(&vp, &vb, high),
-            );
+            let (lo, hi) = (mapping.score(&vp, &va, low), mapping.score(&vp, &vb, high));
             let (Some(a), Some(b)) = (&lo.field, &hi.field) else {
                 // A refusal is an answer: this end has no sound to compare.
                 println!("  {:<14} {:>10}", knob.name, "refused");

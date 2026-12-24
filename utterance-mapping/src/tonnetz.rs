@@ -46,14 +46,9 @@ const MIN_SEPARATION_CENTS: f32 = 50.0;
 /// count.
 const LEAN: f32 = 0.6;
 
-/// Build the lattice field for a take.
-pub fn compose(vp: &Voiceprint, voice: &Voice) -> Option<Field> {
-    compose_with(vp, voice, Params::default())
-}
-
 /// Which triangle the harmony is in, frame by frame — the walk, separated from
 /// the chord so `src/bin/dwell.rs` measures the real thing. `None` exactly where
-/// [`compose_with`] is.
+/// [`compose`] is.
 pub fn harmonic_path(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Vec<Triangle>> {
     let params = params.sane();
     // The speaker's own scale, never the bound one, so the walk is the same
@@ -92,7 +87,7 @@ fn walk(heard: &Streams, hop_s: f32, params: Params) -> Vec<Triangle> {
 
 /// Build the lattice field with the knobs set explicitly, or `None` when the
 /// speaker's scale spans no plane ([`Lattice::from_tuning`]).
-pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Field> {
+pub fn compose(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Field> {
     let params = params.sane();
     // Laid out on the speaker's own scale; `bind` is applied to each sounding
     // pitch (`params::bind_cents_toward_equal` says why).
@@ -168,12 +163,7 @@ pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Fi
 }
 
 /// A whole score for this take: the lattice field, plus the speaker's consonants.
-pub fn score(vp: &Voiceprint, voice: &Voice) -> Score {
-    score_with(vp, voice, Params::default())
-}
-
-/// The same, with the knobs set explicitly.
-pub fn score_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+pub fn score(vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
     let params = params.sane();
-    field_score(vp, voice, params, compose_with(vp, voice, params))
+    field_score(vp, voice, params, compose(vp, voice, params))
 }

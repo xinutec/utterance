@@ -33,12 +33,7 @@ pub(crate) const FLOOR: f32 = 0.02;
 
 /// Build the continuously sounding field for a take, or `None` with no scale to
 /// place voices in.
-pub fn compose(vp: &Voiceprint, voice: &Voice) -> Option<Field> {
-    compose_with(vp, voice, Params::default())
-}
-
-/// Build the field with the knobs set explicitly.
-pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Field> {
+pub fn compose(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Field> {
     let params = params.sane();
     let tuning = params::bind_toward_equal(&voice.tuning, params.bind);
     let degrees = &tuning.degrees;
@@ -93,14 +88,9 @@ pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Fi
 }
 
 /// A whole score for this take: the field, plus the speaker's consonants.
-pub fn score(vp: &Voiceprint, voice: &Voice) -> Score {
-    score_with(vp, voice, Params::default())
-}
-
-/// The same, with the knobs set explicitly.
-pub fn score_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+pub fn score(vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
     let params = params.sane();
-    field_score(vp, voice, params, compose_with(vp, voice, params))
+    field_score(vp, voice, params, compose(vp, voice, params))
 }
 
 /// How loud voice `v` of a continuous field is at one frame. Upper voices fade in

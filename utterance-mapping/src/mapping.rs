@@ -1,7 +1,7 @@
 //! The mappings, as a closed set.
 //!
 //! An enum rather than names, so a misspelling cannot compile.
-//! [`Mapping::score_with`] is the dispatch: a variant added here fails to compile
+//! [`Mapping::score`] is the dispatch: a variant added here fails to compile
 //! until it says what it makes and how it sounds, and the route that combines
 //! them never names one.
 
@@ -108,11 +108,11 @@ impl Mapping {
 
     /// Sound this mapping. The dispatch lives here, exhaustively, so the route
     /// never needs to know what kind of thing a mapping is.
-    pub fn score_with(self, vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+    pub fn score(self, vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
         match self {
-            Mapping::Field => crate::field::score_with(vp, voice, params),
-            Mapping::Tonnetz => crate::tonnetz::score_with(vp, voice, params),
-            Mapping::Notes => crate::compose::compose_with(vp, voice, params),
+            Mapping::Field => crate::field::score(vp, voice, params),
+            Mapping::Tonnetz => crate::tonnetz::score(vp, voice, params),
+            Mapping::Notes => crate::compose::compose(vp, voice, params),
         }
     }
 }

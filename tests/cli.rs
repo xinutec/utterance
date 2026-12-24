@@ -5,20 +5,22 @@
 //! sits there looking hung, and then fails to bind because one is already
 //! running.
 
-use utterance::config::{DEFAULT_BIND_ADDR, DEFAULT_DATA_DIR, Invocation, invocation};
+use clap::Parser as _;
+use utterance::config::{Cli, DEFAULT_BIND_ADDR, DEFAULT_DATA_DIR, Invocation, invocation};
 
-fn args(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| (*s).to_string()).collect()
+/// What `utterance` with these arguments does.
+fn asked(args: &[&str]) -> Result<Invocation, String> {
+    invocation(Cli::try_parse_from([&["utterance"], args].concat()))
 }
 
 #[test]
 fn no_arguments_means_run_the_server() {
-    assert_eq!(invocation(args(&[])), Ok(Invocation::Serve));
+    assert_eq!(asked(&[]), Ok(Invocation::Serve));
 }
 
 #[test]
 fn help_prints_instead_of_starting_anything() {
-    let Ok(Invocation::Print(text)) = invocation(args(&["--help"])) else {
+    let Ok(Invocation::Print(text)) = asked(&["--help"]) else {
         panic!("--help did not ask to print");
     };
     // The whole point of the text: every setting is an environment variable, so
@@ -27,7 +29,7 @@ fn help_prints_instead_of_starting_anything() {
     for var in ["BIND_ADDR", "DATA_DIR", "STATIC_DIR"] {
         assert!(text.contains(var), "help does not mention {var}:\n{text}");
     }
-    assert_eq!(invocation(args(&["-h"])), invocation(args(&["--help"])));
+    assert_eq!(asked(&["-h"]), asked(&["--help"]));
 }
 
 #[test]
@@ -35,7 +37,7 @@ fn the_help_quotes_the_defaults_the_code_actually_uses() {
     // A usage message listing a default the program does not use is worse than
     // none, because it is believed. These come from the same constants
     // `Config::from_env` reads.
-    let Ok(Invocation::Print(text)) = invocation(args(&["--help"])) else {
+    let Ok(Invocation::Print(text)) = asked(&["--help"]) else {
         panic!("no help");
     };
     // Against the constants themselves, not against `from_env`, which answers
@@ -54,7 +56,7 @@ fn the_help_quotes_the_defaults_the_code_actually_uses() {
 
 #[test]
 fn version_answers_with_the_version() {
-    let Ok(Invocation::Print(text)) = invocation(args(&["--version"])) else {
+    let Ok(Invocation::Print(text)) = asked(&["--version"]) else {
         panic!("--version did not ask to print");
     };
     assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
@@ -64,7 +66,7 @@ fn version_answers_with_the_version() {
 fn an_argument_it_does_not_know_is_refused_rather_than_ignored() {
     // Ignoring an unknown flag means a typo silently does something else,
     // confidently.
-    let refused = invocation(args(&["--sereve"])).expect_err("a typo was accepted");
+    let refused = asked(&["--sereve"]).expect_err("a typo was accepted");
     assert!(refused.contains("--sereve"), "{refused}");
     // ...and says what it does accept, since being told "no" without being told
     // "this instead" is where someone gives up.
@@ -76,18 +78,16 @@ fn every_argument_is_read_rather_than_only_the_first() {
     // A loop that matches and returns inspects one argument and drops the rest,
     // so a typo after a good flag would disappear — the very behaviour this
     // module exists to remove.
-    let refused =
-        invocation(args(&["--version", "--sereve"])).expect_err("a trailing typo was accepted");
+    let refused = asked(&["--version", "--sereve"]).expect_err("a trailing typo was accepted");
     assert!(refused.contains("--sereve"), "{refused}");
 
-    let also_refused =
-        invocation(args(&["--help", "--sereve"])).expect_err("a trailing typo was accepted");
+    let also_refused = asked(&["--help", "--sereve"]).expect_err("a trailing typo was accepted");
     assert!(also_refused.contains("--sereve"), "{also_refused}");
 }
 
 #[test]
 fn help_wins_over_version_when_both_are_asked_for() {
-    let Ok(Invocation::Print(text)) = invocation(args(&["--version", "--help"])) else {
+    let Ok(Invocation::Print(text)) = asked(&["--version", "--help"]) else {
         panic!("no answer");
     };
     assert!(text.contains("Usage:"), "{text}");

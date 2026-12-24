@@ -9,7 +9,13 @@ use utterance_analysis::texture::Texture;
 use utterance_analysis::voiceprint::{Events, Formants, FrameGrid, Pitch, Source, Voiceprint};
 use utterance_mapping::field::{self, VOICES};
 use utterance_mapping::params::Params;
+use utterance_mapping::score::Field;
 use utterance_mapping::voice::Voice;
+
+/// The field with every knob where it starts.
+fn compose(vp: &Voiceprint, voice: &Voice) -> Option<Field> {
+    field::compose(vp, voice, Params::default())
+}
 
 fn space() -> VowelSpace {
     VowelSpace::new(300.0, 800.0, 900.0, 2400.0).unwrap()
@@ -37,7 +43,16 @@ fn calibration() -> Partials {
 
 fn voice() -> Voice {
     let p = calibration();
-    Voice::from_calibration(&p, &[&p], 2.0, space(), brightness(), 120.0).expect("a voice")
+    Voice::from_calibration(
+        &p,
+        &[&p],
+        2.0,
+        space(),
+        brightness(),
+        120.0,
+        Params::default().density,
+    )
+    .expect("a voice")
 }
 
 /// A take whose every per-frame series can be set independently.
@@ -90,7 +105,7 @@ fn every_frame_of_the_take_reaches_the_field() {
     // The whole point: nothing is quantised into events, so the field is exactly
     // as long as the measurement is.
     let vp = take(500);
-    let f = field::compose(&vp, &voice()).expect("a field");
+    let f = compose(&vp, &voice()).expect("a field");
     assert_eq!(f.frames(), 500);
     assert_eq!(f.voice_count(), VOICES);
     for v in &f.voices {
@@ -102,7 +117,7 @@ fn every_frame_of_the_take_reaches_the_field() {
 fn several_voices_sound_at_once() {
     // Where the note mapping had one pitch at a time, this must have a chord.
     let vp = take(300);
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     let audible = (0..VOICES).filter(|&v| f.gains[v][150] > 0.0).count();
     assert!(
         audible >= 3,
@@ -126,7 +141,7 @@ fn the_field_never_stops() {
     for slot in vp.rms_db.iter_mut().take(200).skip(100) {
         *slot = -90.0;
     }
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     assert!(
         f.gains[0][150] > 0.0,
         "the field went silent during a pause"
@@ -141,7 +156,7 @@ fn a_quiet_passage_is_thinner_than_a_loud_one() {
     for slot in vp.rms_db.iter_mut().take(300).skip(200) {
         *slot = -30.0;
     }
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     let audible_at = |i: usize| (0..VOICES).filter(|&v| f.gains[v][i] > 0.01).count();
     assert!(
         audible_at(250) < audible_at(100),
@@ -160,8 +175,8 @@ fn his_prosody_transposes_the_whole_field() {
     low.pitch.hz.fill(Some(100.0));
 
     let v = voice();
-    let a = field::compose(&low, &v).unwrap().voices[0][300];
-    let b = field::compose(&high, &v).unwrap().voices[0][300];
+    let a = compose(&low, &v).unwrap().voices[0][300];
+    let b = compose(&high, &v).unwrap().voices[0][300];
     assert!(
         b > a * 1.05,
         "a higher voice did not lift the field: {a} then {b}"
@@ -176,8 +191,8 @@ fn the_vowel_walks_the_root_through_the_scale() {
     back.formants.f2.fill(Some(950.0));
 
     let v = voice();
-    let a = field::compose(&back, &v).unwrap().voices[0][300];
-    let b = field::compose(&fronted, &v).unwrap().voices[0][300];
+    let a = compose(&back, &v).unwrap().voices[0][300];
+    let b = compose(&fronted, &v).unwrap().voices[0][300];
     assert!(b > a * 1.2, "frontness did not move the root: {a} then {b}");
 }
 
@@ -191,7 +206,7 @@ fn a_vowel_that_drops_out_holds_its_position() {
         vp.formants.f1[i] = None;
         vp.formants.f2[i] = None;
     }
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     let ratio = f.voices[0][220] / f.voices[0][150];
     assert!(
         (ratio - 1.0).abs() < 0.05,
@@ -202,14 +217,14 @@ fn a_vowel_that_drops_out_holds_its_position() {
 #[test]
 fn refuses_a_take_it_cannot_place_voices_in() {
     let vp = take(0);
-    assert!(field::compose(&vp, &voice()).is_none());
+    assert!(compose(&vp, &voice()).is_none());
 }
 
 #[test]
 fn is_a_pure_function_of_its_input() {
     let vp = take(300);
     let v = voice();
-    assert_eq!(field::compose(&vp, &v), field::compose(&vp, &v));
+    assert_eq!(compose(&vp, &v), compose(&vp, &v));
 }
 
 #[test]
@@ -223,7 +238,7 @@ fn colour_follows_measured_brightness_rather_than_the_vowel() {
         *slot = 2400.0;
     }
 
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     assert!(
         f.colour[350] > f.colour[50] + 0.2,
         "a tone that got much brighter moved the colour from {} to {}",
@@ -245,7 +260,7 @@ fn the_vowel_alone_does_not_move_the_colour() {
         *slot = Some(2350.0);
     }
 
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     assert!(
         (f.colour[350] - f.colour[50]).abs() < 0.01,
         "the vowel moved the colour from {} to {}",
@@ -271,7 +286,7 @@ fn a_consonant_does_not_flash_the_colour_white() {
         vp.texture.centroid_hz[i] = 6000.0;
     }
 
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     assert!(
         (f.colour[205] - f.colour[50]).abs() < 0.05,
         "a fricative moved the tone colour from {} to {}",
@@ -286,14 +301,23 @@ fn without_a_measured_range_the_colour_holds_still() {
     // another stream for it would weld two streams together, so the honest
     // answer is a colour that does not move.
     let p = calibration();
-    let voice = Voice::from_calibration(&p, &[&p], 2.0, space(), None, 120.0).unwrap();
+    let voice = Voice::from_calibration(
+        &p,
+        &[&p],
+        2.0,
+        space(),
+        None,
+        120.0,
+        Params::default().density,
+    )
+    .unwrap();
 
     let mut vp = take(400);
     for slot in vp.texture.centroid_hz.iter_mut().skip(200) {
         *slot = 2400.0;
     }
 
-    let f = field::compose(&vp, &voice).unwrap();
+    let f = compose(&vp, &voice).unwrap();
     assert_eq!(f.colour[350], f.colour[50]);
 }
 
@@ -301,7 +325,16 @@ fn without_a_measured_range_the_colour_holds_still() {
 fn voice_with_depth() -> Voice {
     let p = calibration();
     let space = space().with_f3(Span::new(2000.0, 3200.0));
-    Voice::from_calibration(&p, &[&p], 2.0, space, brightness(), 120.0).expect("a voice")
+    Voice::from_calibration(
+        &p,
+        &[&p],
+        2.0,
+        space,
+        brightness(),
+        120.0,
+        Params::default().density,
+    )
+    .expect("a voice")
 }
 
 #[test]
@@ -315,8 +348,8 @@ fn the_third_formant_opens_and_clusters_the_chord() {
     spread.formants.f3.fill(Some(3100.0));
 
     let voice = voice_with_depth();
-    let a = field::compose(&rounded, &voice).unwrap();
-    let b = field::compose(&spread, &voice).unwrap();
+    let a = compose(&rounded, &voice).unwrap();
+    let b = compose(&spread, &voice).unwrap();
 
     let top = VOICES - 1;
     assert!(
@@ -342,8 +375,8 @@ fn voicing_at_zero_ignores_the_third_formant() {
         voicing: 0.0,
         ..Params::default()
     };
-    let a = field::compose_with(&rounded, &voice, off).unwrap();
-    let b = field::compose_with(&spread, &voice, off).unwrap();
+    let a = field::compose(&rounded, &voice, off).unwrap();
+    let b = field::compose(&spread, &voice, off).unwrap();
     assert_eq!(a.voices, b.voices);
 }
 
@@ -354,8 +387,8 @@ fn an_unmeasured_third_formant_leaves_the_chord_alone() {
     let mut vp = take(300);
     vp.formants.f3.fill(Some(3100.0));
 
-    let without = field::compose(&vp, &voice()).unwrap();
-    let flat = field::compose_with(
+    let without = compose(&vp, &voice()).unwrap();
+    let flat = field::compose(
         &vp,
         &voice(),
         Params {
@@ -376,7 +409,7 @@ fn a_moving_mouth_stirs_the_upper_voices() {
         *slot = 0.9;
     }
 
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     let top = VOICES - 1;
     assert!(
         f.gains[top][250] > f.gains[top][50] * 1.1,
@@ -401,7 +434,7 @@ fn articulation_at_zero_ignores_the_flux() {
         *slot = 0.9;
     }
 
-    let f = field::compose_with(
+    let f = field::compose(
         &vp,
         &voice(),
         Params {
@@ -426,15 +459,15 @@ fn breathy_middle() -> Voiceprint {
 #[test]
 fn air_at_zero_leaves_the_breath_to_the_whole_voice() {
     let vp = breathy_middle();
-    let f = field::compose(&vp, &voice()).unwrap();
+    let f = compose(&vp, &voice()).unwrap();
     assert_eq!(f.breath[250], f.breath[50]);
 }
 
 #[test]
 fn air_lets_a_noisy_high_band_breathe_through_a_vowel() {
     let vp = breathy_middle();
-    let still = field::compose(&vp, &voice()).unwrap();
-    let f = field::compose_with(
+    let still = compose(&vp, &voice()).unwrap();
+    let f = field::compose(
         &vp,
         &voice(),
         Params {
@@ -461,8 +494,8 @@ fn air_never_takes_breath_away() {
         vp.pitch.aperiodicity[i] = 0.9;
     }
     vp.pitch.high_band_aperiodicity = vp.pitch.hz.iter().map(|h| h.map(|_| 0.0)).collect();
-    let still = field::compose(&vp, &voice()).unwrap();
-    let f = field::compose_with(
+    let still = compose(&vp, &voice()).unwrap();
+    let f = field::compose(
         &vp,
         &voice(),
         Params {

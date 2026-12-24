@@ -46,30 +46,9 @@ impl Voice {
         space: VowelSpace,
         brightness: Option<Brightness>,
         tonic_hz: f32,
-    ) -> Option<Self> {
-        Self::from_calibration_with(
-            tuning_from,
-            palette_from,
-            detune_cents,
-            space,
-            brightness,
-            tonic_hz,
-            tuning::MIN_DEPTH,
-        )
-    }
-
-    /// The same, choosing how dense the derived scale is — decided here, since a
-    /// finished tuning cannot regain degrees the derivation discarded.
-    pub fn from_calibration_with(
-        tuning_from: &Partials,
-        palette_from: &[&Partials],
-        detune_cents: f32,
-        space: VowelSpace,
-        brightness: Option<Brightness>,
-        tonic_hz: f32,
         min_depth: f32,
     ) -> Option<Self> {
-        let tuning = tuning::from_partials_with(tuning_from, min_depth)?;
+        let tuning = tuning::from_partials(tuning_from, min_depth)?;
 
         let mut palette: Vec<Spectrum> = palette_from
             .iter()

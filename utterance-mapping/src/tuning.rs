@@ -49,13 +49,9 @@ pub struct Tuning {
 }
 
 /// Derive a scale from a measured harmonic series, or `None` with fewer than two
-/// partials — nothing to collide, a flat curve.
-pub fn from_partials(partials: &Partials) -> Option<Tuning> {
-    from_partials_with(partials, MIN_DEPTH)
-}
-
-/// Derive a scale, choosing how deep a dip has to be to count as a note.
-pub fn from_partials_with(partials: &Partials, min_depth: f32) -> Option<Tuning> {
+/// partials — nothing to collide, a flat curve. `min_depth` is how deep a dip has to
+/// be to count as a note.
+pub fn from_partials(partials: &Partials, min_depth: f32) -> Option<Tuning> {
     let f0 = partials.f0_hz?;
     let spectrum: Vec<Component> = partials
         .partials
@@ -65,17 +61,12 @@ pub fn from_partials_with(partials: &Partials, min_depth: f32) -> Option<Tuning>
             amplitude: p.amplitude,
         })
         .collect();
-    from_spectrum_with(&spectrum, min_depth)
+    from_spectrum(&spectrum, min_depth)
 }
 
-/// Derive a scale from any spectrum — for testing against spectra that are not a
-/// voice, where the answer must differ from just intonation.
-pub fn from_spectrum(spectrum: &[Component]) -> Option<Tuning> {
-    from_spectrum_with(spectrum, MIN_DEPTH)
-}
-
-/// Derive a scale from any spectrum at a chosen depth threshold.
-pub fn from_spectrum_with(spectrum: &[Component], min_depth: f32) -> Option<Tuning> {
+/// [`from_partials`], from any spectrum: one that is not a voice's gives a scale
+/// that is not just intonation.
+pub fn from_spectrum(spectrum: &[Component], min_depth: f32) -> Option<Tuning> {
     if spectrum.len() < 2 {
         return None;
     }
@@ -154,9 +145,4 @@ fn prominence(curve: &[f32], index: usize) -> f32 {
 /// Frequency ratio of an interval given in cents.
 pub fn cents_to_ratio(cents: f32) -> f32 {
     2f32.powf(cents / 1200.0)
-}
-
-/// Interval in cents between two frequency ratios.
-pub fn ratio_to_cents(ratio: f32) -> f32 {
-    1200.0 * ratio.log2()
 }

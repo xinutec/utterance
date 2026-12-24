@@ -43,7 +43,7 @@ pub const ALLOWED_USERS_ENV: &str = "UTTERANCE_ALLOWED_USERS";
 const DEFAULT_NC_BASE_URL: &str = "https://dash.xinutec.org";
 const DEFAULT_REDIRECT_URI: &str = "https://utterance.xinutec.org/auth/callback";
 
-const COOKIE_NAME: &str = "utterance_session";
+pub const COOKIE_NAME: &str = "utterance_session";
 /// The sign-in this browser started: the `state` it was sent with, so the
 /// callback can prove the URL's `state` came back to the same browser.
 const PENDING_COOKIE: &str = "utterance_signin";
@@ -81,54 +81,15 @@ pub struct Misconfigured {
 }
 
 impl WebAuth {
-    /// Build a gate directly, with default Nextcloud addresses — for tests,
-    /// which must not set process-wide environment.
-    pub fn new(
-        session_secret: impl Into<String>,
-        client_id: impl Into<String>,
-        client_secret: impl Into<String>,
-        allowed_users: impl IntoIterator<Item = String>,
-    ) -> Self {
-        Self {
-            session_secret: session_secret.into(),
-            client_id: client_id.into(),
-            client_secret: client_secret.into(),
-            nc_base_url: DEFAULT_NC_BASE_URL.to_string(),
-            nc_internal_url: DEFAULT_NC_BASE_URL.to_string(),
-            redirect_uri: DEFAULT_REDIRECT_URI.to_string(),
-            allowed_users: allowed_users.into_iter().collect(),
-        }
-    }
-
     /// The cookie value that signs `session` in until `SESSION_TTL` elapses.
-    /// Public so a test can arrive signed in.
     pub fn issue_session(&self, session: &Session, now: SystemTime) -> String {
         sign(&self.session_secret, session, now, SESSION_TTL)
     }
 
     /// Who a cookie says is signed in, if it is authentic and still current.
-    /// Public so tests can tell a forged, an expired and a swapped credential
-    /// apart, which an HTTP 401 cannot.
     pub fn read_session(&self, token: &str, now: SystemTime) -> Option<Session> {
         verify(&self.session_secret, token, now)
     }
-
-    /// Point the gate at a Nextcloud other than the fleet's; `internal_url` is
-    /// where this server connects (see the field).
-    pub fn with_nextcloud(
-        mut self,
-        base_url: impl Into<String>,
-        internal_url: impl Into<String>,
-        redirect_uri: impl Into<String>,
-    ) -> Self {
-        self.nc_base_url = base_url.into();
-        self.nc_internal_url = internal_url.into();
-        self.redirect_uri = redirect_uri.into();
-        self
-    }
-
-    /// The name of the cookie [`issue_session`](Self::issue_session) fills.
-    pub const COOKIE: &'static str = COOKIE_NAME;
 
     /// Read the environment: `None` when sign-in is not configured at all.
     pub fn from_env() -> Result<Option<Self>, Misconfigured> {
@@ -318,11 +279,7 @@ fn urlencode(raw: &str) -> String {
 
 /// The session a request carries, if any.
 fn session_from(auth: &WebAuth, headers: &HeaderMap, now: SystemTime) -> Option<Session> {
-    verify(
-        &auth.session_secret,
-        cookie_named(headers, COOKIE_NAME)?,
-        now,
-    )
+    auth.read_session(cookie_named(headers, COOKIE_NAME)?, now)
 }
 
 /// The value of the cookie called `name`, when the request carries one.
@@ -563,7 +520,7 @@ async fn callback(auth: Arc<WebAuth>, headers: &HeaderMap, query: CallbackQuery)
         );
     }
 
-    let token = sign(&auth.session_secret, session, now, SESSION_TTL);
+    let token = auth.issue_session(&session, now);
     redirect(
         &safe_return_to(Some(&state.rt)),
         Some(format!(

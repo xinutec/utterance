@@ -44,6 +44,7 @@ fn voice() -> Voice {
         space(),
         Brightness::new(300.0, 3000.0),
         120.0,
+        Params::default().density,
     )
     .expect("a voice")
 }
@@ -130,7 +131,7 @@ fn a_held_vowel_is_a_held_chord() {
     // continuously, so no two consecutive frames are ever the same chord and
     // nothing rings long enough for its tuning to be audible.
     let vp = take(500);
-    let f = tonnetz::compose_with(&vp, &voice(), still()).expect("a field");
+    let f = tonnetz::compose(&vp, &voice(), still()).expect("a field");
     assert_eq!(
         changes(&f),
         0,
@@ -144,7 +145,7 @@ fn every_frame_of_the_take_still_reaches_the_field() {
     // events and no frame is skipped; what holds still is the chord, not the
     // music.
     let vp = swept(500);
-    let f = tonnetz::compose_with(&vp, &voice(), still()).unwrap();
+    let f = tonnetz::compose(&vp, &voice(), still()).unwrap();
     assert_eq!(f.frames(), 500);
     for v in &f.voices {
         assert_eq!(v.len(), 500);
@@ -155,7 +156,7 @@ fn every_frame_of_the_take_still_reaches_the_field() {
 fn a_moving_mouth_moves_the_harmony() {
     // The other half of the claim: holding is not being stuck.
     let vp = swept(600);
-    let f = tonnetz::compose_with(&vp, &voice(), still()).unwrap();
+    let f = tonnetz::compose(&vp, &voice(), still()).unwrap();
     assert!(
         changes(&f) > 0,
         "a vowel swept across the whole space never changed the chord"
@@ -166,7 +167,7 @@ fn a_moving_mouth_moves_the_harmony() {
 fn holding_makes_the_harmony_change_less_often() {
     // What the knob is for, stated as the thing it must do.
     let vp = swept(900);
-    let free = tonnetz::compose_with(
+    let free = tonnetz::compose(
         &vp,
         &voice(),
         Params {
@@ -175,7 +176,7 @@ fn holding_makes_the_harmony_change_less_often() {
         },
     )
     .unwrap();
-    let held = tonnetz::compose_with(
+    let held = tonnetz::compose(
         &vp,
         &voice(),
         Params {
@@ -199,7 +200,7 @@ fn a_chord_change_keeps_some_of_the_chord() {
     // enforces this — it is what adjacency on the lattice is, and if it stops
     // being true the lattice has been laid out wrong.
     let vp = swept(900);
-    let f = tonnetz::compose_with(&vp, &voice(), still()).unwrap();
+    let f = tonnetz::compose(&vp, &voice(), still()).unwrap();
 
     let moments: Vec<usize> = (1..f.frames())
         .filter(|&i| {
@@ -228,7 +229,7 @@ fn the_voices_are_stacked_upward_and_never_double() {
     // Two voices on one pitch is one voice twice as loud, which sounds thinner
     // than the voice count claims.
     let vp = take(300);
-    let f = tonnetz::compose_with(&vp, &voice(), still()).unwrap();
+    let f = tonnetz::compose(&vp, &voice(), still()).unwrap();
     let pitches: Vec<f32> = (0..f.voice_count()).map(|v| f.voices[v][150]).collect();
     for pair in pitches.windows(2) {
         // The floor itself, not an approximation of it: `MIN_SEPARATION_CENTS`
@@ -245,7 +246,7 @@ fn the_voices_are_stacked_upward_and_never_double() {
 #[test]
 fn spacing_opens_the_chord() {
     let vp = take(300);
-    let close = tonnetz::compose_with(
+    let close = tonnetz::compose(
         &vp,
         &voice(),
         Params {
@@ -254,7 +255,7 @@ fn spacing_opens_the_chord() {
         },
     )
     .unwrap();
-    let open = tonnetz::compose_with(
+    let open = tonnetz::compose(
         &vp,
         &voice(),
         Params {
@@ -284,8 +285,8 @@ fn the_mouth_shape_tips_the_chord_without_moving_it() {
     spread.formants.f3.fill(Some(3100.0));
 
     let voice = voice();
-    let a = tonnetz::compose_with(&rounded, &voice, still()).unwrap();
-    let b = tonnetz::compose_with(&spread, &voice, still()).unwrap();
+    let a = tonnetz::compose(&rounded, &voice, still()).unwrap();
+    let b = tonnetz::compose(&spread, &voice, still()).unwrap();
     let top = a.voice_count() - 1;
     assert!(
         b.gains[top][150] > a.gains[top][150],
@@ -309,8 +310,8 @@ fn voicing_at_zero_ignores_the_third_formant() {
     };
     let voice = voice();
     assert_eq!(
-        tonnetz::compose_with(&rounded, &voice, off).unwrap().gains,
-        tonnetz::compose_with(&spread, &voice, off).unwrap().gains
+        tonnetz::compose(&rounded, &voice, off).unwrap().gains,
+        tonnetz::compose(&spread, &voice, off).unwrap().gains
     );
 }
 
@@ -319,8 +320,8 @@ fn is_a_pure_function_of_its_input() {
     let vp = swept(400);
     let v = voice();
     assert_eq!(
-        tonnetz::compose_with(&vp, &v, still()),
-        tonnetz::compose_with(&vp, &v, still())
+        tonnetz::compose(&vp, &v, still()),
+        tonnetz::compose(&vp, &v, still())
     );
 }
 
@@ -340,9 +341,17 @@ fn refuses_a_scale_that_spans_no_plane() {
             })
             .collect(),
     };
-    let voice =
-        Voice::from_calibration(&thin, &[&thin], 2.0, space(), None, 120.0).expect("a voice");
-    assert!(tonnetz::compose(&take(300), &voice).is_none());
+    let voice = Voice::from_calibration(
+        &thin,
+        &[&thin],
+        2.0,
+        space(),
+        None,
+        120.0,
+        Params::default().density,
+    )
+    .expect("a voice");
+    assert!(tonnetz::compose(&take(300), &voice, Params::default()).is_none());
 }
 
 #[test]
@@ -351,7 +360,7 @@ fn a_crowded_chord_stays_inside_the_range_a_person_hears() {
     // octaves above the tonic, and a voice count that puts half its voices past
     // hearing is a voice count that means nothing.
     let vp = take(300);
-    let f = tonnetz::compose_with(
+    let f = tonnetz::compose(
         &vp,
         &voice(),
         Params {
@@ -387,7 +396,7 @@ fn no_two_voices_land_inside_the_separation_floor() {
 
     for voices in 2..=12 {
         for spacing in 1..=6 {
-            let f = tonnetz::compose_with(
+            let f = tonnetz::compose(
                 &vp,
                 &v,
                 Params {

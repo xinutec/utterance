@@ -104,6 +104,9 @@ async fn a_refused_request_is_still_logged() {
     // anything records it — and the requests worth seeing most, the refused
     // ones, would be the only ones missing.
     let dir = std::env::temp_dir().join(format!("utterance-trace-test-{}", std::process::id()));
+    let auth = WebAuth::from_vars(|name| (!name.ends_with("_URL")).then(|| "set".to_string()))
+        .expect("a complete configuration")
+        .expect("a gate");
     let router = utterance::routes::router(
         AppState::new(
             Config {
@@ -113,7 +116,7 @@ async fn a_refused_request_is_still_logged() {
             },
             Store::open(&dir).expect("open store"),
         ),
-        Some(Arc::new(WebAuth::new("secret", "id", "shh", []))),
+        Some(Arc::new(auth)),
     );
 
     let captured = Captured::default();

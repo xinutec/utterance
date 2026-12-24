@@ -610,13 +610,12 @@ fn build_score(
     // consonants both carry sound once. Chosen by material, not name, and the
     // clash check above guarantees at most one.
     let texture = chosen.iter().find(|m| m.makes() == Material::Texture);
-    let mut score =
-        texture
-            .unwrap_or(&Mapping::Notes)
-            .score_with(&voiceprint, &calibrated.voice, knobs);
+    let mut score = texture
+        .unwrap_or(&Mapping::Notes)
+        .score(&voiceprint, &calibrated.voice, knobs);
     if texture.is_some() && chosen.contains(&Mapping::Notes) {
         score.events = Mapping::Notes
-            .score_with(&voiceprint, &calibrated.voice, knobs)
+            .score(&voiceprint, &calibrated.voice, knobs)
             .events;
     }
 

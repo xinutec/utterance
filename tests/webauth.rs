@@ -59,12 +59,13 @@ impl Drop for TestApp {
 
 /// The gate as it is deployed: two people named, nobody else.
 fn gate() -> WebAuth {
-    WebAuth::new(
-        "a-test-secret",
-        "client",
-        "shh",
-        ["user".to_string(), "guest".to_string()],
-    )
+    gate_with(&[])
+}
+
+/// [`gate`], with these settings instead of its own.
+fn gate_with(set: &[(&str, &str)]) -> WebAuth {
+    let own = [(webauth::ALLOWED_USERS_ENV, "user,guest")];
+    built(&[set, &own, &configured()].concat())
 }
 
 fn signed_in_as(auth: &WebAuth, user: &str) -> String {
@@ -75,7 +76,7 @@ fn signed_in_as(auth: &WebAuth, user: &str) -> String {
         },
         SystemTime::now(),
     );
-    format!("{}={token}", WebAuth::COOKIE)
+    format!("{}={token}", webauth::COOKIE_NAME)
 }
 
 async fn send(app: &TestApp, request: Request<Body>) -> (StatusCode, String) {
@@ -170,7 +171,7 @@ async fn a_nextcloud_user_who_is_not_on_the_list_is_refused() {
 #[tokio::test]
 async fn a_cookie_signed_by_someone_else_does_not_open_the_gate() {
     // The cookie's shape without the secret must not pass.
-    let forger = WebAuth::new("a-different-secret", "client", "shh", []);
+    let forger = gate_with(&[(webauth::SESSION_SECRET_ENV, "a-different-secret")]);
     let cookie = signed_in_as(&forger, "user");
     let app = TestApp::new(Some(gate()));
 
@@ -284,8 +285,8 @@ async fn a_cookie_reads_back_as_the_person_it_was_issued_to() {
 #[tokio::test]
 async fn a_cookie_signed_with_another_secret_reads_as_nothing() {
     let now = a_moment();
-    let token =
-        WebAuth::new("another-secret", "client", "shh", []).issue_session(&session("x"), now);
+    let another = gate_with(&[(webauth::SESSION_SECRET_ENV, "another-secret")]);
+    let token = another.issue_session(&session("x"), now);
     assert_eq!(gate().read_session(&token, now), None);
 }
 
@@ -391,23 +392,27 @@ fn every_accepted_return_target_resolves_to_this_site() {
 }
 
 #[tokio::test]
-async fn an_empty_allowlist_admits_nobody() {
-    let closed = WebAuth::new("secret", "client", "shh", []);
-    assert!(!closed.permits("anyone"));
-    assert!(!closed.permits(""));
+async fn only_the_people_named_may_enter() {
     assert!(gate().permits("user"));
     assert!(!gate().permits("anyone"));
+    assert!(!gate().permits(""));
 }
 
 #[tokio::test]
 async fn a_server_call_presents_the_public_host_when_the_address_differs() {
     // In-cluster, the public name hairpins, so the call goes to the Service and
     // carries the public host, which Nextcloud checks.
-    let auth = gate().with_nextcloud(
-        "https://dash.example",
-        "http://nextcloud-server.nextcloud.svc.cluster.local",
-        "https://utterance.example/auth/callback",
-    );
+    let auth = gate_with(&[
+        (webauth::NC_BASE_URL_ENV, "https://dash.example"),
+        (
+            webauth::NC_INTERNAL_URL_ENV,
+            "http://nextcloud-server.nextcloud.svc.cluster.local",
+        ),
+        (
+            webauth::REDIRECT_URI_ENV,
+            "https://utterance.example/auth/callback",
+        ),
+    ]);
     let (url, host) = auth.server_call("/ocs/v2.php/cloud/user");
     assert_eq!(
         url,
@@ -416,11 +421,11 @@ async fn a_server_call_presents_the_public_host_when_the_address_differs() {
     assert_eq!(host.as_deref(), Some("dash.example"));
 
     // ...and no Host header when there is only one address.
-    let same = gate().with_nextcloud(
-        "https://dash.example",
-        "https://dash.example",
-        "https://x/cb",
-    );
+    let same = gate_with(&[
+        (webauth::NC_BASE_URL_ENV, "https://dash.example"),
+        (webauth::NC_INTERNAL_URL_ENV, "https://dash.example"),
+        (webauth::REDIRECT_URI_ENV, "https://x/cb"),
+    ]);
     assert_eq!(
         same.server_call("/x"),
         ("https://dash.example/x".into(), None)
@@ -431,11 +436,14 @@ async fn a_server_call_presents_the_public_host_when_the_address_differs() {
 async fn the_authorize_url_escapes_what_it_interpolates() {
     // The redirect URI and the base64 state must be escaped, or the parameter
     // ends early.
-    let auth = gate().with_nextcloud(
-        "https://dash.example",
-        "https://dash.example",
-        "https://utterance.example/auth/callback",
-    );
+    let auth = gate_with(&[
+        (webauth::NC_BASE_URL_ENV, "https://dash.example"),
+        (webauth::NC_INTERNAL_URL_ENV, "https://dash.example"),
+        (
+            webauth::REDIRECT_URI_ENV,
+            "https://utterance.example/auth/callback",
+        ),
+    ]);
     let url = auth.authorize_url("a b&c");
     assert!(url.contains("state=a%20b%26c"), "{url}");
     assert!(

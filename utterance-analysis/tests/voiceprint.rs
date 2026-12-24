@@ -28,7 +28,6 @@ fn every_series_is_the_length_the_grid_declares() {
     assert_eq!(vp.pitch.high_band_aperiodicity.len(), vp.frame.count);
     assert_eq!(vp.rms_db.len(), vp.frame.count);
     assert_eq!(vp.events.flux.len(), vp.frame.count);
-    assert_eq!(vp.frame_times_s().len(), vp.frame.count);
 }
 
 #[test]

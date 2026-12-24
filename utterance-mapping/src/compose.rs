@@ -54,12 +54,7 @@ const MAX_BREATH: f32 = 0.3;
 /// Turn a voiceprint into a score, in the world a [`Voice`] describes — the
 /// speaker's calibration, not this take, so one sentence does not change key
 /// with how much of the range it happened to use.
-pub fn compose(vp: &Voiceprint, voice: &Voice) -> Score {
-    compose_with(vp, voice, Params::default())
-}
-
-/// The same, with the knobs set explicitly.
-pub fn compose_with(vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+pub fn compose(vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
     let params = params.sane();
     let tuning = crate::params::bind_toward_equal(&voice.tuning, params.bind);
     // The octave duplicates the tonic, so it is not a separate choice.

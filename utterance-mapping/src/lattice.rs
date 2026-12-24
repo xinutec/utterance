@@ -259,13 +259,6 @@ impl Triangle {
         points.truncate(wanted.max(1));
         points
     }
-
-    /// How many points this triangle shares with another: three is the same
-    /// chord, two a step to a neighbour, zero a jump.
-    pub fn shared_with(&self, other: &Triangle) -> usize {
-        let theirs = other.corners();
-        self.corners().iter().filter(|c| theirs.contains(c)).count()
-    }
 }
 
 /// Which triangle a continuous position falls in: the integer grid cuts the

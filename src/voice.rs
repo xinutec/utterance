@@ -146,8 +146,8 @@ pub fn calibrate_with(
             .iter()
             .filter(|(_, v)| v.partials.frames_used >= MIN_CALIBRATION_FRAMES)
             .max_by_key(|(_, v)| {
-                let degrees = tuning::from_partials_with(&v.partials, min_depth)
-                    .map_or(0, |t| t.degrees.len());
+                let degrees =
+                    tuning::from_partials(&v.partials, min_depth).map_or(0, |t| t.degrees.len());
                 (degrees, v.partials.frames_used)
             })
             .ok_or_else(|| {
@@ -175,7 +175,7 @@ pub fn calibrate_with(
     // Jitter from the calibration take: a property of the throat, not the mood.
     let detune_cents = voice::jitter_cents(&voiceprint.pitch.hz);
 
-    let voice = Voice::from_calibration_with(
+    let voice = Voice::from_calibration(
         &voiceprint.partials,
         &palette,
         detune_cents,

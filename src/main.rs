@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use clap::Parser as _;
 use tracing_subscriber::EnvFilter;
 use utterance::{
-    config::{Config, Invocation, invocation_from_env},
+    config::{Cli, Config, Invocation, invocation},
     routes,
     state::AppState,
     store::Store,
@@ -18,7 +19,7 @@ async fn main() -> Result<()> {
     // Read before anything is opened or bound, and before the logger is set up.
     // Someone asking what the flags are should get an answer rather than a
     // startup log, and a bad argument should cost nothing.
-    match invocation_from_env() {
+    match invocation(Cli::try_parse()) {
         Ok(Invocation::Print(text)) => {
             println!("{text}");
             return Ok(());
