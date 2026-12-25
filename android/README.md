@@ -72,7 +72,7 @@ android/
 │   └── src/main/
 │       ├── AndroidManifest.xml                            # INTERNET + RECORD_AUDIO; one launcher activity
 │       ├── kotlin/org/xinutec/utterance/MainActivity.kt   # url, login hop, and the microphone
-│       └── res/                                           # launcher icon (the web mark), theme, strings
+│       └── res/                                           # launcher icon (the web mark), strings
 ├── build.gradle.kts · settings.gradle.kts · gradle/        # project scaffolding
 └── gradlew                                                # borrows ~/Code/recall#android for the SDK
 ```
