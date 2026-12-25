@@ -3,6 +3,6 @@ import type { RecordingMeta } from "./RecordingMeta";
 import type { Voiceprint } from "./Voiceprint";
 
 /**
- * A recording and everything analysis found in it.
+ * A recording and everything measured in it.
  */
 export type RecordingDetail = { meta: RecordingMeta, voiceprint: Voiceprint, };

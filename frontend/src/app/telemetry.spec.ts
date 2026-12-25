@@ -97,12 +97,12 @@ describe("navigation", () => {
 
 describe("taps", () => {
   it("records the tap against the page it happened on", () => {
-    const { telemetry, recordTap } = setUp("/compare");
+    const { telemetry, recordTap } = setUp("/calibrate");
     telemetry.init();
     const button = document.createElement("button");
     document.body.appendChild(button);
     button.click();
-    expect(recordTap).toHaveBeenCalledWith(button, "/compare");
+    expect(recordTap).toHaveBeenCalledWith(button, "/calibrate");
     button.remove();
   });
 

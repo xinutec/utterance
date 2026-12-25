@@ -1,0 +1,81 @@
+# Hearing
+
+`utterance-hearing` answers two questions about a pair of sounds: **would a
+listener notice**, and **what would they notice**. Every open question in this
+project ends in "listen to it", and nobody is at hand to listen each time a
+constant moves. So the listening is modelled, and the models are held to
+published figures and to people.
+
+```sh
+cargo run --release --bin hear -- before.wav after.wav
+cargo run --release --bin hear -- --take speech 'mapping=field' 'mapping=field&air=1'
+cargo run --release --bin hear -- --knobs      # what each knob does, by ear
+```
+
+## What it says
+
+- **A verdict**: *same*, *slight* or *clear*.
+- **The share of listeners who would notice**, and how much of the time there is
+  something to notice.
+- **What changed, by name** — louder, brighter, more bass or treble, fuller,
+  rougher, more wavering, breathier, busier, higher, tuned differently, different
+  notes — each in **steps**: 1 is the smallest change a listener notices.
+
+It is given audio and nothing else. It does not know what the render was meant to
+be, so it can also find the synthesiser wrong.
+
+## Where it is used
+
+- The studio says what changed, in these words, whenever something has
+  (`/api/recordings/{id}/difference`).
+- `tests/sound.rs` holds the claims about sound that would otherwise need somebody to
+  listen: both ends of every knob can be heard, a knob does what its label says, and
+  the voice's own tuning can be told from a piano's.
+
+## How it hears
+
+| Part | Model |
+| --- | --- |
+| Would anyone notice | The ear and detection model of ITU-R BS.1387 (PEAQ), as Kabal's report sets it out. Two additions, in `detect.rs`: noise is not compared instant by instant, and small differences add up over time. |
+| Loudness, brightness | ISO 532-1 (Zwicker) and DIN 45692. |
+| Roughness | Daniel and Weber 1997, changed for music: beating also counts when it keeps its speed, not only when it pulses together across the ear. |
+| Wobble | Fluctuation strength, strongest at four swells a second (Zwicker and Fastl). |
+| Breath, notes, pitch, tuning | Partials picked out by their shape in the spectrum and compared, a harmonic of a note that stayed counting as its colour; noise read off the gaps between them. |
+
+The size of a step is published for loudness, brightness, roughness, wobble and
+breath. For bass, treble, fullness, motion and notes it is an estimate, and
+`quality.rs` says so.
+
+## What it was checked against
+
+**People.** [ODAQ](https://doi.org/10.5281/zenodo.10405774) is 240 pairs of
+recordings, one original and one altered or secretly identical, each scored by 26
+expert listeners. `hear --listeners` repeats the comparison:
+
+| The tool says | Listeners who heard a difference | Their score, of 100 |
+| --- | --- | --- |
+| same | 7 % | 98 |
+| slight | 82 % | 71 |
+| clear | 98 % | 39 |
+
+The share it says would notice is off by about 5 points from the share who did.
+Scored the way the dataset's authors score such tools, it comes out at 0.87, with
+the best published ones between 0.87 and 0.89.
+
+**Definitions.** One sone, one acum, one asper and one vacil are each defined by a
+sound, and `tests/anchors.rs` plays them. Loudness and brightness agree with an
+independent implementation (MoSQITo) within 3 % on seventeen sounds.
+
+**Things nobody can hear.** Turning a sound upside down, delaying it by a sample
+or shifting every partial's phase changes every sample and must change nothing
+here (`tests/detect.rs`).
+
+## Where not to believe it
+
+- **It does not say what is better.** It says what is different.
+- **A dozen voices read as breathy.** They leave no gaps between their partials to
+  read the noise from.
+- **Both sounds must share a timeline.** It compares each moment with the same
+  moment.
+- **It hears one playback level**, loud. A difference that only shows in the quiet
+  parts of a quiet room is still reported.

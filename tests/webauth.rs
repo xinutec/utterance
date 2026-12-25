@@ -195,7 +195,7 @@ async fn signing_in_sends_the_browser_to_nextcloud() {
         .router
         .clone()
         .oneshot(
-            Request::get("/login?return_to=/compare")
+            Request::get("/login?return_to=/calibrate")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -348,8 +348,8 @@ async fn rubbish_is_refused_rather_than_panicking() {
 async fn only_a_local_path_survives_as_a_return_target() {
     // Anything leaving this origin would make sign-in an open redirect.
     assert_eq!(
-        utterance::webauth::safe_return_to(Some("/compare")),
-        "/compare"
+        utterance::webauth::safe_return_to(Some("/calibrate")),
+        "/calibrate"
     );
     for hostile in [
         "//evil.example",
@@ -379,7 +379,7 @@ fn every_accepted_return_target_resolves_to_this_site() {
         "/\\evil.example",
         "/\t\\evil.example",
         "/ /evil.example",
-        "/compare?take=abc",
+        "/take/abc?mapping=notes",
     ] {
         let dest = utterance::webauth::safe_return_to(Some(attempt));
         let landed = site.join(&dest).unwrap();

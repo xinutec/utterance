@@ -7,10 +7,12 @@ import type {
   Controls,
   Deleted,
   ErrorCode,
+  Kept,
+  Noticed,
+  Piece,
   RecordingDetail,
   RecordingMeta,
   Role,
-  ScoreView,
   SpeakerCorners,
   VoiceSummary,
 } from "./models";
@@ -30,7 +32,7 @@ export type ApiFailure =
  * What to say when nothing about a failure could be recognised — never
  * `String(err)`, which reads "[object Object]".
  */
-export const UNEXPLAINED = "the server did not say what went wrong";
+export const UNEXPLAINED = "Something went wrong, and nothing said what.";
 
 /** The error every method in this service rejects with. */
 export class ApiError extends Error {
@@ -140,22 +142,19 @@ export class RecordingsApi {
    * Store a take. `role` defaults to material: only the guided calibration
    * flow sends `calibration`, so an upload shapes the speaker only on purpose.
    */
-  upload(wav: Blob, label: string, role: Role = "material"): Observable<RecordingDetail> {
+  upload(wav: Blob, label: string, role: Role = "material"): Observable<RecordingMeta> {
     return this.http
-      .post<RecordingDetail>("/api/recordings", wav, {
+      .post<RecordingMeta>("/api/recordings", wav, {
         params: { label, role },
         headers: { "Content-Type": "audio/wav" },
       })
       .pipe(catchError(rethrow));
   }
 
-  /**
-   * Say what an already-stored take is for — a file upload, or a take from
-   * before roles existed, may need to become a calibration one.
-   */
-  setRole(id: string, role: Role): Observable<RecordingMeta> {
+  /** Rename a take, or say what it is for: a file may turn out to be a vowel. */
+  amend(id: string, change: { label?: string; role?: Role }): Observable<RecordingMeta> {
     return this.http
-      .put<RecordingMeta>(`/api/recordings/${id}/role`, { role })
+      .patch<RecordingMeta>(`/api/recordings/${id}`, change)
       .pipe(catchError(rethrow));
   }
 
@@ -184,23 +183,50 @@ export class RecordingsApi {
     return this.http.get<SpeakerCorners>("/api/speaker/corners").pipe(catchError(rethrow));
   }
 
-  /** What the render with the same parameters is made of. */
-  score(id: string, query = ""): Observable<ScoreView> {
+  /** A take as music, for the player to perform. */
+  piece(id: string, query: string): Observable<Piece> {
     return this.http
-      .get<ScoreView>(`/api/recordings/${id}/score${suffix(query)}`)
+      .get<Piece>(`/api/recordings/${id}/piece${suffix(query)}`)
       .pipe(catchError(rethrow));
   }
 
+  /** What a listener would notice from one setting to another, `at` a share of the way through. */
+  difference(id: string, a: string, b: string, at: number): Observable<Noticed> {
+    return this.http
+      .get<Noticed>(`/api/recordings/${id}/difference`, { params: { a, b, at } })
+      .pipe(catchError(rethrow));
+  }
+
+  /** The settings kept for a take, newest first. The two below answer with them too. */
+  kept(id: string): Observable<Kept[]> {
+    return this.http.get<Kept[]>(`/api/recordings/${id}/kept`).pipe(catchError(rethrow));
+  }
+
+  keep(id: string, name: string, settings: string): Observable<Kept[]> {
+    return this.http
+      .post<Kept[]>(`/api/recordings/${id}/kept`, { name, settings })
+      .pipe(catchError(rethrow));
+  }
+
+  unkeep(id: string, keptAtMs: number): Observable<Kept[]> {
+    return this.http
+      .delete<Kept[]>(`/api/recordings/${id}/kept/${keptAtMs}`)
+      .pipe(catchError(rethrow));
+  }
+
+  /** The recording itself. */
   audioUrl(id: string): string {
     return `/api/recordings/${id}/audio`;
   }
 
-  /**
-   * Where this take can be heard as music: a URL, so the `<audio>` element
-   * streams the render rather than this holding megabytes of WAV.
-   */
-  renderUrl(id: string, query = ""): string {
+  /** The piece as a file to keep, named after the take. */
+  renderUrl(id: string, query: string): string {
     return `/api/recordings/${id}/render${suffix(query)}`;
+  }
+
+  /** How the room answers a click. */
+  roomUrl(): string {
+    return "/api/room";
   }
 }
 

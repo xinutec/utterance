@@ -1,0 +1,5 @@
+<div class="clock" role="timer">{{ recorder.elapsedS() | clock }}</div>
+<canvas #canvas role="img" aria-label="How loud the microphone hears you"></canvas>
+@if (targetS(); as target) {
+  <p>about {{ target }} seconds is plenty</p>
+}

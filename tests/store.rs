@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use utterance::store::{Role, Store, StoreError};
+use utterance::store::{RecordingMeta, Role, Store, StoreError};
 use utterance_analysis::resample::ANALYSIS_RATE;
 use utterance_analysis::voiceprint::{Source, Voiceprint};
 
@@ -87,51 +87,80 @@ fn wav(secs: f32) -> Vec<u8> {
     buf.into_inner()
 }
 
-#[test]
-fn a_stale_voiceprint_is_re_analysed_from_its_audio() {
-    // The whole reason bumping SCHEMA_VERSION is cheap: the audio is the source
-    // of truth and analysis is deterministic, so an out-of-date voiceprint is a
-    // stale cache, not lost data.
-    let store = TempStore::open();
-    let audio = wav(1.0);
-    let meta = store
-        .put(&audio, "an old take", &a_voiceprint(), Role::Material)
-        .unwrap();
-
-    // Downgrade the stored voiceprint the way a schema bump leaves it: an old
-    // version, missing the fields the current analyser adds.
-    let path = store.path().join(&meta.id).join("voiceprint.json");
-    fs::write(
-        &path,
-        r#"{"schemaVersion":1,"source":{"sampleRateHz":16000}}"#,
-    )
-    .unwrap();
-
-    let rebuilt = store.voiceprint(&meta.id).unwrap();
-    assert_eq!(rebuilt.schema_version, a_voiceprint().schema_version);
-    assert!(
-        rebuilt.frame.count > 0,
-        "re-analysis produced an empty voiceprint"
-    );
-    // The label is the one thing not recoverable from audio; it must survive.
-    assert_eq!(store.meta(&meta.id).unwrap().label, "an old take");
+/// Leave a take as an older analyser would have: metadata without what was added
+/// since, beside a voiceprint this one cannot read.
+fn age(store: &TempStore, id: &str) {
+    let dir = store.path().join(id);
+    let path = dir.join("meta.json");
+    let mut meta: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let fields = meta.as_object_mut().unwrap();
+    fields.remove("schemaVersion");
+    fields.remove("sketch");
+    fs::write(&path, meta.to_string()).unwrap();
+    fs::write(dir.join("voiceprint.json"), r#"{"schemaVersion":1}"#).unwrap();
 }
 
 #[test]
-fn a_rebuild_keeps_the_original_ordering() {
-    // created_at_ms is preserved across a re-analysis, so refreshing a stale
-    // record does not jump it to the top of the take list.
+fn a_take_from_an_older_analyser_is_analysed_again() {
+    // The whole reason bumping SCHEMA_VERSION is cheap: the audio is the source
+    // of truth and analysis is deterministic, so an out-of-date voiceprint is a
+    // stale cache, not lost data.
+    //
+    // What the audio does not say must survive: the name, the place in the list,
+    // and the role, without which a bump would dissolve the speaker for a reason
+    // nothing reports.
     let store = TempStore::open();
-    let meta = store
-        .put(&wav(1.0), "old", &a_voiceprint(), Role::Material)
+    let before = store
+        .put(&wav(1.0), "vowel-ah", &a_voiceprint(), Role::Calibration)
         .unwrap();
-    let path = store.path().join(&meta.id).join("voiceprint.json");
-    fs::write(&path, r#"{"schemaVersion":1}"#).unwrap();
+    age(&store, &before.id);
 
+    let after = store.meta(&before.id).unwrap();
     assert_eq!(
-        store.meta(&meta.id).unwrap().created_at_ms,
-        meta.created_at_ms
+        (after.label, after.created_at_ms, after.role),
+        (before.label, before.created_at_ms, before.role)
     );
+    let voiceprint = store.voiceprint(&before.id).unwrap();
+    assert_eq!(voiceprint.schema_version, a_voiceprint().schema_version);
+    assert!(voiceprint.frame.count > 0);
+}
+
+#[test]
+fn everybody_asking_at_once_after_an_upgrade_gets_an_answer() {
+    // Writers shared one temporary name and took it from under each other: 53 of
+    // 240 reads failed.
+    let store = TempStore::open();
+    let ids: Vec<String> = [1.0, 1.1, 1.2]
+        .iter()
+        .map(|s| {
+            store
+                .put(&wav(*s), "take", &a_voiceprint(), Role::Material)
+                .unwrap()
+                .id
+        })
+        .collect();
+    for _ in 0..5 {
+        for id in &ids {
+            age(&store, id);
+        }
+        std::thread::scope(|scope| {
+            for i in 0..12 {
+                let (store, id) = (&store, &ids[i % ids.len()]);
+                scope.spawn(move || {
+                    store.voiceprint(id).expect("a voiceprint");
+                    assert_eq!(store.list().expect("a list").len(), 3);
+                });
+            }
+        });
+    }
+    // Nothing half-written is left behind.
+    for id in &ids {
+        let names = fs::read_dir(store.path().join(id)).unwrap();
+        assert!(names.map(|e| e.unwrap().file_name()).all(|n| {
+            let name = n.to_string_lossy();
+            name.rsplit_once('.').is_none_or(|(_, ext)| ext != "tmp")
+        }));
+    }
 }
 
 #[test]
@@ -139,122 +168,99 @@ fn stores_and_reads_back_a_recording() {
     let store = TempStore::open();
     let stored = a_voiceprint();
     let meta = store
-        .put(
-            b"fake audio bytes",
-            "brother, take 1",
-            &stored,
-            Role::Material,
-        )
+        .put(b"fake audio", "  brother, take 1 ", &stored, Role::Material)
         .unwrap();
-
-    assert_eq!(store.audio(&meta.id).unwrap(), b"fake audio bytes");
-    assert_eq!(store.meta(&meta.id).unwrap().label, "brother, take 1");
-    // Compared against what went in rather than a literal, so bumping the
-    // schema version does not require editing this test.
-    let read_back = store.voiceprint(&meta.id).unwrap();
-    assert_eq!(read_back.schema_version, stored.schema_version);
-    assert_eq!(read_back.frame.count, stored.frame.count);
+    assert_eq!(store.audio(&meta.id).unwrap(), b"fake audio");
+    assert_eq!(meta.label, "brother, take 1");
+    assert_eq!(store.meta(&meta.id).unwrap(), meta);
+    let read = store.voiceprint(&meta.id).unwrap();
+    assert_eq!(read.frame.count, stored.frame.count);
+    // The metadata is a summary of it.
+    assert_eq!(meta.duration_s, stored.source.duration_s);
+    assert_eq!(meta.voiced_fraction, stored.pitch.voiced_fraction());
+    assert_eq!(meta.onset_count, stored.events.onset_frames.len());
 }
 
 #[test]
-fn identical_audio_gets_the_same_id() {
-    let store = TempStore::open();
-    let a = store
-        .put(b"same bytes", "take 1", &a_voiceprint(), Role::Material)
-        .unwrap();
-    let b = store
-        .put(b"same bytes", "take 2", &a_voiceprint(), Role::Material)
-        .unwrap();
-
-    assert_eq!(a.id, b.id);
-    assert_eq!(
-        store.list().unwrap().len(),
-        1,
-        "a re-upload created a duplicate"
-    );
-}
-
-#[test]
-fn different_audio_gets_a_different_id() {
-    let store = TempStore::open();
-    let a = store
-        .put(b"one recording", "a", &a_voiceprint(), Role::Material)
-        .unwrap();
-    let b = store
-        .put(b"another recording", "b", &a_voiceprint(), Role::Material)
-        .unwrap();
-
-    assert_ne!(a.id, b.id);
-}
-
-#[test]
-fn an_empty_label_falls_back_to_the_id() {
+fn a_take_with_no_name_is_called_by_its_id() {
     let store = TempStore::open();
     let meta = store
         .put(b"audio", "   ", &a_voiceprint(), Role::Material)
         .unwrap();
-
     assert_eq!(meta.label, meta.id);
 }
 
 #[test]
-fn metadata_summarises_the_voiceprint() {
+fn the_same_audio_again_is_the_recording_already_there() {
+    // A file picked twice lost its name and, silently, the speaker a vowel.
     let store = TempStore::open();
-    let vp = a_voiceprint();
-    let meta = store.put(b"audio", "take", &vp, Role::Material).unwrap();
+    let put = |label: &str, role| -> RecordingMeta {
+        store.put(&wav(1.0), label, &a_voiceprint(), role).unwrap()
+    };
+    let first = put("vowel-ah", Role::Calibration);
+    assert_eq!(put("download (3).wav", Role::Material), first);
+    assert_eq!(store.list().unwrap(), [first]);
 
-    assert_eq!(meta.duration_s, vp.source.duration_s);
-    assert_eq!(meta.sample_rate_hz, vp.source.sample_rate_hz);
-    assert_eq!(meta.voiced_fraction, vp.pitch.voiced_fraction());
-    assert_eq!(meta.onset_count, vp.events.onset_frames.len());
+    // Offered as calibration it becomes that, which is how a take is recorded for
+    // a step it was already sung for.
+    let other = store
+        .put(&wav(1.5), "a song", &a_voiceprint(), Role::Material)
+        .unwrap();
+    let now = store
+        .put(&wav(1.5), "vowel-ee", &a_voiceprint(), Role::Calibration)
+        .unwrap();
+    assert_eq!(
+        (now.label.as_str(), now.role),
+        ("vowel-ee", Role::Calibration)
+    );
+    assert_eq!(now.created_at_ms, other.created_at_ms);
 }
 
 #[test]
-fn listing_a_store_whose_directory_is_gone_is_not_an_error() {
-    // The supported way to start over is deleting data/; the app must survive it
-    // rather than refusing to load.
+fn different_audio_is_a_different_recording() {
     let store = TempStore::open();
-    fs::remove_dir_all(store.path()).unwrap();
+    for audio in [b"one", b"two"] {
+        store
+            .put(audio, "a", &a_voiceprint(), Role::Material)
+            .unwrap();
+    }
+    assert_eq!(store.list().unwrap().len(), 2);
+}
 
+#[test]
+fn listing_is_newest_first_and_survives_what_it_cannot_read() {
+    let store = TempStore::open();
+    let mut ids = Vec::new();
+    for audio in [b"first", b"other"] {
+        let meta = store
+            .put(audio, "take", &a_voiceprint(), Role::Material)
+            .unwrap();
+        ids.insert(0, meta.id);
+        // Two in one millisecond would tie.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    // A damaged record whose audio is no help, and something that is no record.
+    let broken = store.path().join("0123456789abcdef");
+    fs::create_dir_all(&broken).unwrap();
+    fs::write(broken.join("meta.json"), "{").unwrap();
+    fs::write(store.path().join(".DS_Store"), "").unwrap();
+    let listed: Vec<String> = store.list().unwrap().into_iter().map(|m| m.id).collect();
+    assert_eq!(listed, ids);
+
+    // The supported way to start over is deleting data/.
+    fs::remove_dir_all(store.path()).unwrap();
     assert!(store.list().unwrap().is_empty());
 }
 
 #[test]
-fn listing_is_newest_first() {
+fn a_deleted_recording_is_gone() {
     let store = TempStore::open();
-    let a = store
-        .put(b"first", "a", &a_voiceprint(), Role::Material)
-        .unwrap();
-    // created_at_ms has millisecond resolution; two puts in the same millisecond
-    // would tie, so make the ordering observable.
-    std::thread::sleep(std::time::Duration::from_millis(2));
-    let b = store
-        .put(b"second", "b", &a_voiceprint(), Role::Material)
-        .unwrap();
-
-    let ids: Vec<String> = store.list().unwrap().into_iter().map(|m| m.id).collect();
-    assert_eq!(ids, vec![b.id, a.id]);
-}
-
-#[test]
-fn deletes_a_recording() {
-    let store = TempStore::open();
-    let meta = store
+    let id = store
         .put(b"audio", "x", &a_voiceprint(), Role::Material)
-        .unwrap();
-    store.delete(&meta.id).unwrap();
-
-    assert!(matches!(store.meta(&meta.id), Err(StoreError::NotFound(_))));
-}
-
-#[test]
-fn unknown_ids_are_not_found() {
-    let store = TempStore::open();
-
-    assert!(matches!(
-        store.meta("0123456789abcdef"),
-        Err(StoreError::NotFound(_))
-    ));
+        .unwrap()
+        .id;
+    store.delete(&id).unwrap();
+    assert!(matches!(store.meta(&id), Err(StoreError::NotFound(_))));
 }
 
 #[test]
@@ -263,6 +269,7 @@ fn ids_that_are_not_ours_are_not_found_rather_than_resolved() {
     // as an unknown recording instead of reaching the filesystem at all.
     let store = TempStore::open();
     for id in [
+        "0123456789abcdef",
         "../../etc/passwd",
         "/etc/passwd",
         "..",
@@ -272,131 +279,55 @@ fn ids_that_are_not_ours_are_not_found_rather_than_resolved() {
     ] {
         assert!(
             matches!(store.meta(id), Err(StoreError::NotFound(_))),
-            "id {id:?} was not rejected"
+            "{id:?}"
         );
         assert!(
             matches!(store.audio(id), Err(StoreError::NotFound(_))),
-            "id {id:?} was not rejected"
+            "{id:?}"
+        );
+        assert!(
+            matches!(store.keep(id, "a", ""), Err(StoreError::NotFound(_))),
+            "{id:?}"
         );
     }
 }
 
 #[test]
-fn a_take_that_did_not_say_what_it_was_for_is_material() {
-    // The safe direction: a recording that never declared itself must not start
-    // shaping the sound world — a store fills up with other people's singing.
-    let store = TempStore::open();
-    let meta = store
-        .put(&wav(1.0), "somebody else", &a_voiceprint(), Role::Material)
-        .unwrap();
-    assert_eq!(meta.role, Role::Material);
-    assert_eq!(store.meta(&meta.id).unwrap().role, Role::Material);
-}
-
-#[test]
-fn a_calibration_take_stays_one_when_the_analyser_changes() {
-    // **The failure this exists to prevent**, which nothing downstream could
-    // detect: `ensure_current` rebuilds the metadata from the audio, and the
-    // role is not in the audio. Defaulting it there would demote every
-    // calibration take on the next schema bump and dissolve the speaker's whole
-    // sound world for a reason nothing reports.
-    let store = TempStore::open();
-    let meta = store
-        .put(&wav(1.0), "vowel-ah", &a_voiceprint(), Role::Calibration)
-        .unwrap();
-
-    // Downgrade the stored voiceprint the way a schema bump leaves it.
-    fs::write(
-        store.path().join(&meta.id).join("voiceprint.json"),
-        r#"{"schemaVersion":1,"source":{"sampleRateHz":16000}}"#,
-    )
-    .unwrap();
-
-    store.ensure_current(&meta.id).unwrap();
-    assert_eq!(
-        store.meta(&meta.id).unwrap().role,
-        Role::Calibration,
-        "re-analysis demoted a calibration take to material"
-    );
-}
-// --- a take is replaced in one step, or not at all ---------------------------
-//
-// `fs::write` truncates then writes, so a reader mid-write sees a corrupt take.
-// These pin the mechanism (write-then-rename), which a plain `fs::write` fails.
-
-/// A rename REPLACES the directory entry, so the file is a different inode
-/// afterwards. A truncate-and-write modifies it in place and keeps it. That is
-/// the difference, observed directly and without a race.
-#[test]
-fn rewriting_a_take_replaces_the_file_rather_than_editing_it_in_place() {
+fn a_take_is_replaced_in_one_step() {
+    // A rename replaces the directory entry, so the file is a different inode
+    // afterwards; truncating and writing keeps it, and a reader in between sees a
+    // corrupt take.
     use std::os::unix::fs::MetadataExt;
 
     let store = TempStore::open();
     let id = store
         .put(&wav(1.0), "first", &a_voiceprint(), Role::Material)
-        .expect("put")
+        .unwrap()
         .id;
-
-    let meta_path = store.path().join(&id).join("meta.json");
-    let before = fs::metadata(&meta_path).expect("meta").ino();
-
-    store.put_role(&id, Role::Calibration).expect("put_role");
-    let after = fs::metadata(&meta_path).expect("meta").ino();
-
-    assert_ne!(
-        before, after,
-        "meta.json was rewritten in place, so a reader can see it half-written \
-         and a crash can leave it that way"
-    );
+    let inode = || {
+        let path = store.path().join(&id).join("meta.json");
+        fs::metadata(path).unwrap().ino()
+    };
+    let before = inode();
+    store.amend(&id, Some("second"), None).unwrap();
+    assert_ne!(before, inode());
 }
 
-/// The property: a reader running alongside a writer never sees a take as
-/// corrupt. Timing-dependent by nature, which is why the inode test above
-/// carries the deterministic half of the claim.
 #[test]
-fn a_reader_alongside_a_writer_never_sees_a_take_as_corrupt() {
-    use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-
-    let store = Arc::new(TempStore::open());
+fn writers_to_one_take_do_not_undo_each_other() {
+    let store = TempStore::open();
     let id = store
-        .put(&wav(4.0), "under edit", &a_voiceprint(), Role::Material)
-        .expect("put")
+        .put(&wav(1.0), "take", &a_voiceprint(), Role::Material)
+        .unwrap()
         .id;
-
-    let stop = Arc::new(AtomicBool::new(false));
-    let reader = {
-        let (store, stop, id) = (Arc::clone(&store), Arc::clone(&stop), id.clone());
-        std::thread::spawn(move || {
-            let mut seen = 0u32;
-            while !stop.load(Ordering::Relaxed) {
-                match store.meta(&id) {
-                    Ok(_) => seen += 1,
-                    Err(StoreError::Corrupt { detail, .. }) => {
-                        panic!("read a half-written take: {detail}")
-                    }
-                    // Anything else is the take momentarily absent, which this
-                    // is not about.
-                    Err(_) => {}
-                }
-            }
-            seen
-        })
-    };
-
-    for i in 0..60 {
-        let role = if i % 2 == 0 {
-            Role::Calibration
-        } else {
-            Role::Material
-        };
-        store.put_role(&id, role).expect("put_role");
-    }
-    stop.store(true, Ordering::Relaxed);
-
-    let seen = reader.join().expect("the reader saw a corrupt take");
-    assert!(
-        seen > 0,
-        "the reader never got to look, so this proved nothing"
-    );
+    std::thread::scope(|scope| {
+        for i in 0..20 {
+            let (store, id) = (&store, &id);
+            scope.spawn(move || store.keep(id, &format!("setting {i}"), "").unwrap());
+        }
+    });
+    let kept = store.kept(&id).unwrap();
+    assert_eq!(kept.len(), 20);
+    // When it was kept is also which it is.
+    assert!(kept.windows(2).all(|w| w[0].kept_at_ms > w[1].kept_at_ms));
 }

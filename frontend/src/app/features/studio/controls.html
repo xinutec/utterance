@@ -1,0 +1,52 @@
+<section class="made">
+  <mat-button-toggle-group
+    multiple
+    hideMultipleSelectionIndicator
+    aria-label="What it is made of"
+    [value]="playing()"
+    (change)="play($event.value)"
+  >
+    @for (mapping of mappings(); track mapping.name) {
+      <mat-button-toggle [value]="mapping.name">
+        <mat-icon>{{ mapping.icon }}</mat-icon>
+        {{ mapping.label }}
+      </mat-button-toggle>
+    }
+  </mat-button-toggle-group>
+  <p class="about">{{ about() }}</p>
+</section>
+
+<div class="groups">
+  @for (group of groups(); track group.group) {
+    <section class="group">
+      <h2>{{ group.title }}</h2>
+      @if (group.group === "harmony") {
+        <app-wheel class="wheel" [scale]="scale()" [piece]="state.piece()" />
+        <p class="caption">The notes round an octave. The ticks are a piano's.</p>
+      }
+      @for (knob of group.main; track knob.name) {
+        <app-knob-row [knob]="knob" />
+      }
+      @if (group.finer.length > 0) {
+        @if (group.open) {
+          @for (knob of group.finer; track knob.name) {
+            <app-knob-row [knob]="knob" />
+          }
+        }
+        <button
+          matButton
+          type="button"
+          class="more"
+          [attr.aria-expanded]="group.open"
+          (click)="toggle(group.group)"
+        >
+          <mat-icon>{{ group.open ? "expand_less" : "expand_more" }}</mat-icon>
+          {{ group.open ? "Less" : "More" }}
+          @if (!group.open && group.moved > 0) {
+            <span class="moved">· {{ group.moved }} moved</span>
+          }
+        </button>
+      }
+    </section>
+  }
+</div>

@@ -1,0 +1,22 @@
+:host {
+  display: block;
+  text-align: center;
+}
+
+.clock {
+  font: var(--mat-sys-display-medium);
+  // After the shorthand, which resets it. The digits must not dance.
+  font-variant-numeric: tabular-nums;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 5rem;
+}
+
+p {
+  margin: 0.25rem 0 0;
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant);
+}

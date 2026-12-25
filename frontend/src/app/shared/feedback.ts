@@ -9,6 +9,11 @@ import { MatSnackBar } from "@angular/material/snack-bar";
 export class Feedback {
   private readonly snack = inject(MatSnackBar);
 
+  /** Say something that needs no answer. */
+  tell(message: string): void {
+    this.snack.open(message, undefined, { duration: 4000 });
+  }
+
   /**
    * Offer Undo for a removal that has not happened yet: `onUndo` reverses the
    * hiding, `onCommit` does the removal once the bar closes without a tap.

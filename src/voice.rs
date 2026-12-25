@@ -21,7 +21,7 @@ const MIN_CALIBRATION_FRAMES: usize = 300;
 
 /// The takes that define the speaker, one per calibration step (by label).
 /// **Most recent wins**: a step is re-recorded because the earlier take was bad.
-fn calibration_set(stored: Vec<RecordingMeta>) -> Vec<RecordingMeta> {
+pub fn calibration_set(stored: Vec<RecordingMeta>) -> Vec<RecordingMeta> {
     let mut newest: BTreeMap<String, RecordingMeta> = BTreeMap::new();
     for meta in stored {
         if meta.role != Role::Calibration {
@@ -47,6 +47,7 @@ fn calibration_takes(store: &Store) -> Result<Vec<(RecordingMeta, Voiceprint)>, 
 }
 
 /// A speaker's world, plus which recording it came from.
+#[derive(Debug)]
 pub struct Calibrated {
     pub voice: Voice,
     pub profile: SpeakerProfile,
@@ -95,21 +96,12 @@ fn measure_corners(takes: &[(RecordingMeta, Voiceprint)]) -> Vec<MeasuredCorner>
 
 /// Build the current speaker's voice from the store's calibration takes.
 ///
-/// **The scale comes from the take yielding the richest scale**, ties broken by
+/// **The scale comes from the take with the most notes to rest on**, ties broken by
 /// evidence. Not the most steady frames: that picks a long *ee* whose scale is
-/// the fifth alone over a shorter *ah* with eight degrees. Which vowel a tuning
+/// the fifth alone over a shorter *ah* with eight notes. Which vowel a tuning
 /// *should* come from is an open question (`docs/roadmap.md`); `override_id` is
 /// how a caller disagrees. Everything else pools across every calibration take.
 pub fn calibrate(store: &Store, override_id: Option<&str>) -> Result<Calibrated, AppError> {
-    calibrate_with(store, override_id, utterance_mapping::tuning::MIN_DEPTH)
-}
-
-/// The same, choosing how dense the derived scale is.
-pub fn calibrate_with(
-    store: &Store,
-    override_id: Option<&str>,
-    min_depth: f32,
-) -> Result<Calibrated, AppError> {
     // Only takes that say they define the speaker: other people's singing would
     // give a vowel space and a scale belonging to nobody.
     let takes = calibration_takes(store)?;
@@ -136,19 +128,19 @@ pub fn calibrate_with(
         .median_hz;
 
     let (source, voiceprint) = match override_id {
-        Some(id) => takes
-            .iter()
-            .find(|(m, _)| m.id == id)
-            .ok_or_else(|| AppError::BadRequest(format!("no recording {id}")))?,
+        Some(id) => takes.iter().find(|(m, _)| m.id == id).ok_or_else(|| {
+            AppError::BadRequest(format!(
+                "{id} is not one of the takes that define the voice"
+            ))
+        })?,
         // Eligibility first, preference second, or a rich-looking second of audio
         // is chosen and then refused while a good take goes unexamined.
         None => takes
             .iter()
             .filter(|(_, v)| v.partials.frames_used >= MIN_CALIBRATION_FRAMES)
             .max_by_key(|(_, v)| {
-                let degrees =
-                    tuning::from_partials(&v.partials, min_depth).map_or(0, |t| t.degrees.len());
-                (degrees, v.partials.frames_used)
+                let firm = tuning::from_partials(&v.partials).map_or(0, |t| t.firm());
+                (firm, v.partials.frames_used)
             })
             .ok_or_else(|| {
                 let best = takes
@@ -182,7 +174,6 @@ pub fn calibrate_with(
         space,
         profile.brightness,
         tonic_hz,
-        min_depth,
     )
     .ok_or_else(|| {
         AppError::BadRequest(

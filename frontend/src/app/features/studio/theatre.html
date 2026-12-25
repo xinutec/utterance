@@ -1,0 +1,15 @@
+<app-stage class="stage" [piece]="state.piece()" />
+<div class="foot">
+  <button
+    matIconButton
+    type="button"
+    [attr.aria-label]="player.playing() ? 'Stop' : 'Play'"
+    (click)="player.toggle()"
+  >
+    <mat-icon>{{ player.playing() ? "pause" : "play_arrow" }}</mat-icon>
+  </button>
+  <span class="clock">{{ player.at() | clock }} / {{ player.durationS() | clock }}</span>
+  <button matIconButton type="button" mat-dialog-close aria-label="Back to the controls">
+    <mat-icon>fullscreen_exit</mat-icon>
+  </button>
+</div>

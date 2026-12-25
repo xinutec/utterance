@@ -31,6 +31,7 @@ pub mod partials;
 pub mod resample;
 pub mod speaker;
 pub mod stats;
+mod sums;
 pub mod texture;
 pub mod voiceprint;
 pub mod wav;
@@ -67,19 +68,19 @@ pub fn analyse_wav(bytes: &[u8]) -> Result<Voiceprint, AnalysisError> {
         });
     }
 
-    let mono = resample::to_mono(&decoded.samples, decoded.channels);
-    let normalised = resample::resample(&mono, decoded.sample_rate, ANALYSIS_RATE);
-
-    Ok(analyse(
-        &normalised,
-        Source {
-            sample_rate_hz: decoded.sample_rate,
-            channels: decoded.channels,
-            duration_s,
-            peak: decoded.peak(),
-            clipped_fraction: decoded.clipped_fraction(),
-        },
-    ))
+    let source = Source {
+        sample_rate_hz: decoded.sample_rate,
+        channels: decoded.channels,
+        duration_s,
+        peak: decoded.peak(),
+        clipped_fraction: decoded.clipped_fraction(),
+    };
+    // Each gone as soon as the next is there: a long take fills a good deal of memory.
+    let normalised = {
+        let mono = resample::to_mono(decoded.samples, decoded.channels);
+        resample::resample(&mono, source.sample_rate_hz, ANALYSIS_RATE)
+    };
+    Ok(analyse(&normalised, source))
 }
 
 /// Analyse mono samples already at [`ANALYSIS_RATE`].

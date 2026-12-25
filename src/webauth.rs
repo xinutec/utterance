@@ -221,7 +221,8 @@ fn sign<T: Serialize>(secret: &str, body: T, now: SystemTime, ttl: Duration) -> 
     let json = serde_json::to_vec(&Envelope { body, exp })
         .expect("a session payload is a struct of strings and always serialises");
     let encoded = B64.encode(json);
-    format!("{encoded}.{}", B64.encode(mac(secret, &encoded)))
+    let mac = keyed(secret, &encoded).finalize().into_bytes();
+    format!("{encoded}.{}", B64.encode(mac))
 }
 
 /// The payload, if the token is authentic and has not expired. Every malformed
@@ -229,24 +230,19 @@ fn sign<T: Serialize>(secret: &str, body: T, now: SystemTime, ttl: Duration) -> 
 fn verify<T: serde::de::DeserializeOwned>(secret: &str, token: &str, now: SystemTime) -> Option<T> {
     let (encoded, presented) = token.split_once('.')?;
     let presented = B64.decode(presented).ok()?;
-    // Constant time, or a forged MAC could be found one byte at a time.
-    if !constant_time_eq(&mac(secret, encoded), &presented) {
-        return None;
-    }
+    // In constant time, or a forged MAC could be found one byte at a time.
+    keyed(secret, encoded).verify_slice(&presented).ok()?;
     let envelope: Envelope<T> = serde_json::from_slice(&B64.decode(encoded).ok()?).ok()?;
     let seconds = now.duration_since(UNIX_EPOCH).ok()?.as_secs();
     (envelope.exp >= seconds).then_some(envelope.body)
 }
 
-fn mac(secret: &str, message: &str) -> Vec<u8> {
+/// The HMAC of a message, to be read or to be checked against.
+fn keyed(secret: &str, message: &str) -> HmacSha256 {
     let mut hmac =
         HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts a key of any length");
     hmac.update(message.as_bytes());
-    hmac.finalize().into_bytes().to_vec()
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    hmac
 }
 
 /// A redirect target that cannot leave this origin, so `?return_to=` cannot
@@ -353,7 +349,7 @@ struct OcsUser {
 }
 
 /// Proof that a callback's `state` equalled the nonce this server stored for
-/// the sign-in. [`identify`] takes one by value and only
+/// the sign-in. `identify` takes one by value and only
 /// [`StateMatched::check`] makes one, so no code is redeemed on a path that
 /// skipped the comparison (RFC 6749 §10.12; dev-lint
 /// DL-RUST-OAUTH-EXCHANGE-UNPROVEN checks the shape).

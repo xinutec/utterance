@@ -24,6 +24,8 @@ function meta(id: string, role: Role = "material"): RecordingMeta {
     peak: 0.5,
     clipped: false,
     role,
+    schemaVersion: 9,
+    sketch: { level: [], pitch: [] },
   };
 }
 
@@ -53,10 +55,9 @@ function defaults() {
     list: vi.fn(() => of([meta("a"), meta("b")])),
     get: vi.fn((id: string) => of(detail(meta(id)))),
     speakerCorners: vi.fn((): Observable<SpeakerCorners> => of({ corners: [corner("vowel-ah")] })),
-    upload: vi.fn(() => of(detail(meta("new")))),
-    setRole: vi.fn(() => of(meta("a", "calibration"))),
+    upload: vi.fn(() => of(meta("new"))),
+    amend: vi.fn(() => of(meta("a", "calibration"))),
     delete: vi.fn(() => of({ id: "a" })),
-    audioUrl: vi.fn((id: string) => `/api/recordings/${id}/audio`),
   };
 }
 
@@ -116,13 +117,26 @@ describe("opening a take", () => {
     expect(store.selected()?.meta.id).toBe("b");
   });
 
-  it("says which take an upload stored, so the page can open it", () => {
-    const store = storeWith(api());
-    let stored: string | undefined;
+  it("says which take an upload stored, and knows its name before the list comes back", () => {
+    // The screen it is opened on takes its title from here.
+    const stub = api();
+    const store = storeWith(stub);
+    stub.list.mockImplementation(() => new Observable<RecordingMeta[]>());
+    let title: string | undefined;
     store.upload(new Blob(), "take", "material", (id) => {
-      stored = id;
+      title = store.take(id)?.label;
     });
-    expect(stored).toBe("new");
+    expect(title).toBe("new");
+  });
+
+  it("tells no takes apart from no list yet", () => {
+    const stub = api({ list: vi.fn(() => refusal("offline", "nope")) });
+    const store = storeWith(stub);
+    store.refresh();
+    expect(store.listed()).toBe(false);
+    stub.list.mockImplementation(() => of([]));
+    store.refresh();
+    expect(store.listed()).toBe(true);
   });
 });
 
@@ -130,7 +144,7 @@ describe("what a failure is allowed to cover the screen with", () => {
   it("raises the take list's failure, which is the page not working", () => {
     const store = storeWith(api({ list: vi.fn(() => refusal("offline", "nope")) }));
     store.refresh();
-    expect(store.error()).toBe("the backend is not responding — is `scripts/dev.sh` still running?");
+    expect(store.error()).toBe("The server is not answering. Check the connection and try again.");
   });
 
   it("swallows the corners' failure and keeps the ones it had", () => {
@@ -157,7 +171,7 @@ describe("what a failure is allowed to cover the screen with", () => {
   it("names the code for a fault that is the backend's own", () => {
     const store = storeWith(api({ upload: vi.fn(() => refusal("server", "disk")) }));
     store.upload(new Blob(), "take");
-    expect(store.error()).toBe("the backend failed to handle that (storage_io) — check its log");
+    expect(store.error()).toBe("Something went wrong on the server (storage_io). Nothing was lost.");
   });
 });
 
@@ -235,14 +249,23 @@ describe("deleting", () => {
   });
 });
 
-describe("changing what a take is for", () => {
+describe("changing what a take is called or for", () => {
+  it("shows the new name without waiting for the list", () => {
+    const stub = api({ amend: vi.fn(() => of({ ...meta("a"), label: "Autumn" })) });
+    const store = storeWith(stub);
+    store.refresh();
+    stub.list.mockImplementation(() => new Observable<RecordingMeta[]>());
+    store.amend(meta("a"), { label: "Autumn" });
+    expect(store.take("a")?.label).toBe("Autumn");
+  });
+
   it("re-reads the open take, because its role changed what it means", () => {
     // The role changes the scale, vowel space and tonic, so the list reloads.
     const stub = api();
     const store = storeWith(stub);
     store.open("a");
     stub.get.mockClear();
-    store.setRole(meta("a"), "calibration");
+    store.amend(meta("a"), { role: "calibration" });
     expect(stub.get).toHaveBeenCalledWith("a");
   });
 
@@ -250,7 +273,7 @@ describe("changing what a take is for", () => {
     const stub = api();
     const store = storeWith(stub);
     stub.speakerCorners.mockClear();
-    store.setRole(meta("a"), "calibration");
+    store.amend(meta("a"), { role: "calibration" });
     expect(stub.speakerCorners).toHaveBeenCalled();
   });
 });

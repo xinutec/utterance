@@ -8,7 +8,9 @@ a set of constraints, and the music is what those constraints generate.
 
 The consequence to hold onto when making decisions: a listener hearing the output
 should not hear a voice. They should hear a piece whose *rules* came from a
-specific person.
+specific person. The studio can fade over to the recording, so that somebody can
+check what the music follows; it plays beside the piece, and is in no piece and no
+download.
 
 **The singer controls the law, not the notes.** Sing higher and the tuning system
 stretches; it is not that a higher note plays. This is the same commitment stated
@@ -49,9 +51,9 @@ synthesiser be rewritten without touching a mapping.
 **What a score carries is the ceiling on how the music can sound.** No
 synthesiser craft gets past it — a spectrum the score cannot change produces a
 tone that does not move. So it carries a palette of spectra to travel between,
-a colour per note, breath, the speaker's own detune, a stream of noise events for
-the consonants, and a `Field`: per-frame parameter streams for music that is not
-made of events at all.
+a colour per note, breath, the speaker's own detune, how large a room it sounds in,
+a stream of noise events for the consonants, and a `Field`: per-frame parameter
+streams for music that is not made of events at all.
 
 Widening this interface is how the output gets richer. Tinkering downstream of it
 is not.
@@ -83,17 +85,19 @@ sounds good is not a thing any test here decides.
 
 **Mappings coexist rather than replace each other.** `field` reads every frame
 and emits a continuously sounding texture; `tonnetz` does the same with its
-harmony quantised to a lattice built from the speaker's own consonances;
-`compose` (the `notes` mapping) reads onsets and emits notes. They are alternatives over one
-voiceprint, renderable separately or a texture and notes together, because the
-only way to judge any of them is against the others. Anything a mapping chooses that could reasonably be chosen differently
-belongs in `params::Params` and is reachable from the render URL — a constant can
-only be changed by editing and rebuilding, and these are meant to be swept by
-whoever is listening. `params::KNOBS` describes each one well enough to be
-offered as a control — range, step, starting value, and a line saying what it
-does — and the server publishes that table at `GET /api/controls`, so the
-sliders in the browser are generated from the crate that obeys them rather than
-maintained alongside it.
+harmony quantised to a lattice built from the speaker's own consonances; `notes`
+strikes a note at every onset, and wherever the vowel slides to another. They are
+alternatives over one voiceprint, to be heard alone or a texture and notes together,
+because the only way to judge any of them is against the others.
+
+Anything a mapping chooses that could reasonably be chosen differently belongs in
+`params::Params` and is reachable from the render URL — a constant can only be
+changed by editing and rebuilding, and these are meant to be swept by whoever is
+listening. `params::KNOBS` describes each one well enough to be offered as a
+control: its range, what each end sounds like, which side of the music it changes,
+and a line saying what it does. `moods.rs` names places to start among them. The
+server publishes both at `GET /api/controls`, so the page is generated from the
+crate that obeys it rather than maintained alongside it.
 
 **realisation** (`utterance-realisation`) turns a score into sound. Mechanical, and
 additive rather than sampled — forced rather than chosen, because a derived
@@ -105,9 +109,48 @@ derived from a spectrum is only consonant for tones that *have* that spectrum;
 synthesise anything else and the roughness minima stop lining up with the notes,
 so the scale keeps its numbers and loses its justification.
 
+It works in two steps. `arrange` turns a score into an **arrangement**: the pitch
+and gain of every voice, a band of moving noise, bursts for the consonants, how
+much room, how loud. Performing one decides nothing. Everything that shapes the
+sound is therefore settled once, in one place, and any player that can follow a
+line, filter noise and ring a room plays the same piece. Every piece comes out
+equally loud as a listener has it, room included (`loudness.rs`): pieces are compared
+by switching between them, and the louder of two always seems the better.
+
+There are two: `perform.rs` plays it into a file, and the page plays it live
+(`frontend/src/app/audio/performance.ts`). They are held to each other by a few small
+arrangements, which Rust plays and writes down how loud and how bright each moment
+came out, and which the browser then has to match
+(`utterance-realisation/tests/performed.rs`, `frontend/e2e/performance.spec.ts`).
+
+Beside the chain, not in it, **hearing** (`utterance-hearing`) says whether two
+sounds would sound different and in what way. It depends on none of the other
+layers and none depend on it: the judge of a render must not know what the render
+was meant to be. See `hearing.md`.
+
 Violating this split — letting a mapping reach back into the audio, or letting
 analysis emit notes — is the failure mode that ends the project, because it makes
 every aesthetic experiment cost a DSP rewrite.
+
+## The studio
+
+The page of a take is an instrument and not a form. The piece plays while it is
+shaped, and a slider is heard as it moves.
+
+- **The browser performs.** Rendering a file and fetching it would put seconds
+  between a hand and what it did. The arrangement is a small fraction of the size of
+  its audio, and a change crossfades to the new piece at the same moment of the
+  music.
+- **Before is one tap from now.** What has been changed is compared with where it was
+  picked up, at the same moment and the same loudness, and `utterance-hearing` says
+  in a few words what a listener would notice.
+- **The address is the settings.** A reload, a bookmark and a link are the same
+  piece. A copied link also carries what the piece was compared with: there are two
+  listeners in two places, and passed on as instructions they would hear two slightly
+  different things.
+- **What is drawn is what sounds.** The stage draws the arrangement: a ribbon for
+  every voice, a light for every bell, the consonants above, and the melody the
+  speaker spoke running through them.
 
 ## The voiceprint
 

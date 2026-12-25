@@ -32,23 +32,26 @@ WORKDIR /app
 # build has nothing to compile for it.
 COPY Cargo.toml Cargo.lock ./
 COPY utterance-analysis/Cargo.toml utterance-analysis/
+COPY utterance-hearing/Cargo.toml utterance-hearing/
 COPY utterance-mapping/Cargo.toml utterance-mapping/
 COPY utterance-realisation/Cargo.toml utterance-realisation/
-RUN mkdir -p src utterance-analysis/src utterance-mapping/src utterance-realisation/src \
+RUN mkdir -p src utterance-analysis/src utterance-hearing/src utterance-mapping/src utterance-realisation/src \
     && echo 'fn main() {}' > src/main.rs && echo '' > src/lib.rs \
     && echo '' > utterance-analysis/src/lib.rs \
+    && echo '' > utterance-hearing/src/lib.rs \
     && echo '' > utterance-mapping/src/lib.rs \
     && echo '' > utterance-realisation/src/lib.rs \
     && cargo build --release \
-    && rm -rf src utterance-analysis/src utterance-mapping/src utterance-realisation/src
+    && rm -rf src utterance-analysis/src utterance-hearing/src utterance-mapping/src utterance-realisation/src
 COPY src/ src/
 COPY utterance-analysis/src/ utterance-analysis/src/
+COPY utterance-hearing/src/ utterance-hearing/src/
 COPY utterance-mapping/src/ utterance-mapping/src/
 COPY utterance-realisation/src/ utterance-realisation/src/
 # Touched so cargo rebuilds them against the primed dependency cache rather than
 # trusting mtimes that came out of a COPY.
 RUN touch src/main.rs src/lib.rs \
-    utterance-analysis/src/lib.rs utterance-mapping/src/lib.rs utterance-realisation/src/lib.rs \
+    utterance-analysis/src/lib.rs utterance-hearing/src/lib.rs utterance-mapping/src/lib.rs utterance-realisation/src/lib.rs \
     && cargo build --release
 
 # --- runtime ---

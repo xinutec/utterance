@@ -135,7 +135,7 @@ export const STEPS: readonly [CalibrationStep, ...CalibrationStep[]] = [
 ];
 
 /** What the checks made of a take. */
-export interface Verdict {
+export interface Assessment {
   /** True when nothing was worth mentioning. */
   readonly ok: boolean;
   /** Problems worth acting on, most important first. Empty when `ok`. */
@@ -146,7 +146,7 @@ export interface Verdict {
  * Judge a take against the step it was recorded for. Every note says what was
  * measured and what to do; clipping is the analyser's verdict, not re-derived.
  */
-export function assess(step: CalibrationStep, detail: RecordingDetail): Verdict {
+export function assess(step: CalibrationStep, detail: RecordingDetail): Assessment {
   const notes: string[] = [];
   const { source } = detail.voiceprint;
   const { minS, minVoiced, maxDriftSemitones } = step.requirements;

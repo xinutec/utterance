@@ -34,9 +34,12 @@ let cargoDocRow =
 in  { name = "utterance"
     , checks =
           [ G.Check::{
-            , name = "formatting"
+            , {-  The limit is for something hanging. Formatting takes a second, and
+                  entering the dev shell for it several minutes on a crowded machine.
+              -}
+              name = "formatting"
             , argv = G.inDevShell [ "cargo", "fmt", "--all", "--check" ]
-            , timeout_s = 180
+            , timeout_s = 900
             }
           , G.Check::{
             , {-  Clippy gets its own target directory: clippy-driver and rustc

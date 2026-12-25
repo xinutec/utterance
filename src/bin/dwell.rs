@@ -25,9 +25,9 @@ use utterance_mapping::tonnetz;
 /// field never quite falls silent, so without a gate a pause is one long chord.
 const PEAK_DROP_DB: f32 = 40.0;
 
-/// How long one chord must ring before its tuning is perceptible, in seconds:
-/// the tempered and derived beats `beating.rs` measured (4.8–14.3 Hz against
-/// 0.01–0.26 Hz) take about a second of stable chord to tell apart.
+/// How long one chord must ring for the beats of its tuning to be followed, in
+/// seconds: a tempered chord's strongest beat 5 to 14 times a second, which takes
+/// about a second to tell from steadiness.
 const RING_S: f32 = 1.0;
 
 /// One take's rings at one setting.

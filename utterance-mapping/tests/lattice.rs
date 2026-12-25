@@ -3,10 +3,7 @@
 //! near relation every musical consequence rests on.
 
 use utterance_mapping::dissonance::Component;
-use utterance_mapping::lattice::{
-    Lattice, NoPlane, Triangle, Walk, generators, settle, triangle_at,
-};
-use utterance_mapping::params::Params;
+use utterance_mapping::lattice::{Lattice, Triangle, Walk, generators, settle, triangle_at};
 use utterance_mapping::tuning::{self, Degree, Tuning};
 
 /// How many points two triangles share: three is the same chord, two a step to a
@@ -24,7 +21,7 @@ fn harmonic() -> Tuning {
             amplitude: 0.9f32.powi(k),
         })
         .collect();
-    tuning::from_spectrum(&spectrum, Params::default().density).expect("a scale")
+    tuning::from_spectrum(&spectrum).expect("a scale")
 }
 
 /// Partials at `k^1.4`, as a stiff bar has: if this lattice still comes out a
@@ -36,7 +33,7 @@ fn stretched() -> Tuning {
             amplitude: 0.9f32.powi(k),
         })
         .collect();
-    tuning::from_spectrum(&spectrum, Params::default().density).expect("a scale")
+    tuning::from_spectrum(&spectrum).expect("a scale")
 }
 
 #[test]
@@ -61,14 +58,15 @@ fn a_voice_is_spanned_by_intervals_it_actually_makes_consonant() {
 }
 
 #[test]
-fn the_first_axis_of_a_voice_is_the_fifth() {
-    // The fifth, derived back from the spectrum rather than assumed.
-    let (a, _) = generators(&harmonic()).unwrap();
-    assert!(
-        (a.cents - 702.0).abs() < 30.0,
-        "the deepest axis of a voice is at {} cents, not the fifth",
-        a.cents
-    );
+fn a_voices_chords_are_built_from_a_fifth_and_two_thirds() {
+    // The classical triad, derived back from the spectrum rather than assumed. Any
+    // two of its three sides span it, and either way up.
+    let (a, b) = generators(&harmonic()).unwrap();
+    let mut sides = [a.cents, b.cents, a.cents - b.cents].map(tuning::octave_distance);
+    sides.sort_by(f32::total_cmp);
+    for (side, wanted) in sides.iter().zip([316.0, 386.0, 498.0]) {
+        assert!((side - wanted).abs() < 10.0, "{sides:?}");
+    }
 }
 
 #[test]
@@ -85,9 +83,9 @@ fn an_inharmonic_spectrum_is_spanned_by_something_else() {
     );
 }
 
-/// A scale built by hand, as interior `(cents, depth)`; tonic and octave are
+/// A voice's intervals written by hand, as `(cents, depth)`; tonic and octave are
 /// added as `tuning` adds them.
-fn scale(interior: &[(f32, f32)]) -> Tuning {
+fn voice(interior: &[(f32, f32)]) -> Tuning {
     let degree = |cents: f32, depth: f32| Degree {
         cents,
         ratio: tuning::cents_to_ratio(cents),
@@ -104,58 +102,19 @@ fn scale(interior: &[(f32, f32)]) -> Tuning {
 }
 
 #[test]
-fn a_scale_with_one_interval_spans_no_plane() {
-    // A scale of the fifth alone is a line; saying so beats folding it flat.
-    let refused = Lattice::from_tuning(&scale(&[(702.0, 0.3)])).expect_err("a plane from a line");
-    assert_eq!(
-        refused,
-        NoPlane::TooFewIntervals {
-            interior: vec![702.0]
+fn a_voice_whose_intervals_point_one_way_is_refused_and_told_why() {
+    // The fifth alone is a line, and so are the fifth and the fourth, which sum to
+    // the octave. Saying so beats folding the plane flat.
+    for intervals in [&[][..], &[(702.0, 0.3)], &[(498.0, 0.4), (702.0, 0.5)]] {
+        let refused = Lattice::from_tuning(&voice(intervals)).expect_err("a plane from a line");
+        assert_eq!(refused.intervals.len(), intervals.len());
+        let said = refused.to_string();
+        for (cents, _) in intervals {
+            assert!(said.contains(&format!("{cents:.0}")), "{said}");
         }
-    );
-}
-
-#[test]
-fn a_refusal_says_which_intervals_there_were_and_what_to_move() {
-    // The message must name the knob and the intervals, so it can be checked
-    // against the scale on screen.
-    let refused = Lattice::from_tuning(&scale(&[(702.0, 0.3)])).expect_err("a plane from a line");
-    let said = refused.to_string();
-    assert!(
-        said.contains("702"),
-        "the interval it had is not named: {said}"
-    );
-    assert!(
-        said.contains("density"),
-        "the knob that undoes this is not named: {said}"
-    );
-}
-
-#[test]
-fn a_scale_of_the_fifth_and_the_fourth_is_refused_as_one_direction() {
-    // Two intervals that sum to the octave: the second axis lies along the first.
-    let refused = Lattice::from_tuning(&scale(&[(498.0, 0.4), (702.0, 0.5)]))
-        .expect_err("a plane from the fifth and the fourth");
-    assert_eq!(
-        refused,
-        NoPlane::NoIndependentPair {
-            first: 702.0,
-            rejected: vec![498.0]
-        }
-    );
-    let said = refused.to_string();
-    assert!(said.contains("702") && said.contains("498"), "{said}");
-}
-
-#[test]
-fn a_scale_of_nothing_but_the_tonic_and_the_octave_is_refused_too() {
-    let refused = Lattice::from_tuning(&scale(&[])).expect_err("a plane from a point");
-    assert_eq!(
-        refused,
-        NoPlane::TooFewIntervals {
-            interior: Vec::new()
-        }
-    );
+        // What to do about it.
+        assert!(said.contains("calibration"), "{said}");
+    }
 }
 
 #[test]
@@ -372,60 +331,46 @@ fn no_settle_time_is_the_walk_that_has_no_clock_in_it() {
 }
 
 #[test]
-fn a_triangle_is_judged_by_its_worst_interval_not_its_best() {
-    // A real scale from a held *ah*: its two deepest minima, 884 and 702, differ
-    // by 182 cents — near the roughness peak, in every chord.
-    let measured = scale(&[
-        (316.0, 0.09),
-        (386.0, 0.12),
-        (582.0, 0.05),
+fn a_chord_is_judged_by_its_worst_interval_and_not_its_best() {
+    // Measured from a real held *ah*. Its two firmest intervals, 884 and 702, leave
+    // 182 cents between them, near the peak of roughness, in every chord. There is
+    // even a faint dip at 1018, which is 182 upside down: enough to count as
+    // consonant, when that was all that was asked.
+    let (a, b) = generators(&voice(&[
+        (316.0, 0.097),
+        (386.0, 0.053),
+        (498.0, 0.019),
+        (582.0, 0.041),
         (702.0, 0.138),
-        (813.0, 0.06),
+        (813.0, 0.023),
         (884.0, 0.155),
-    ]);
-
-    let (a, b) = generators(&measured).expect("this scale spans a plane");
-
-    // Inversions count as the same interval: octave placement comes later.
-    let fold = |cents: f32| {
-        let wrapped: f32 = cents.rem_euclid(1200.0);
-        wrapped.min(1200.0 - wrapped)
-    };
-    let is_degree = |cents: f32| {
-        measured
-            .degrees
-            .iter()
-            .any(|d| (fold(d.cents) - fold(cents)).abs() <= 50.0)
-    };
-
-    // All three of the triangle's intervals are consonant, not just the axes.
-    for interval in [a.cents, b.cents, a.cents - b.cents] {
-        assert!(
-            is_degree(interval),
-            "{:.0} cents is in no degree of the scale",
-            fold(interval)
-        );
-    }
-
-    // And the deepest pair is specifically *not* chosen.
-    let deepest_pair = (a.cents - 884.0).abs() < 1.0 && (b.cents - 702.0).abs() < 1.0;
-    assert!(
-        !deepest_pair,
-        "picked the deepest pair despite its 182-cent difference"
-    );
-    assert!(
-        !is_degree(182.0),
-        "the fixture no longer demonstrates the problem"
-    );
+        (1018.0, 0.003),
+        (1049.0, 0.014),
+    ]))
+    .expect("a plane");
+    // The fifth and a third, whose difference is the other third.
+    assert_eq!((a.cents, b.cents), (702.0, 316.0));
 }
 
 #[test]
-fn a_scale_whose_intervals_never_agree_still_gets_a_lattice() {
-    // No pair has a consonant difference (450, 600, 150 are not degrees): the
-    // rough lattice is taken rather than the mapping vanishing.
-    let awkward = scale(&[(100.0, 0.10), (550.0, 0.08), (700.0, 0.12)]);
-    let (a, b) = generators(&awkward).expect("a lattice is still spanned");
-    assert_ne!(a.cents, b.cents);
+fn a_faint_interval_does_not_decide_between_firm_ones() {
+    // How many faint dips are listed used to change which chords a voice had.
+    let firm = [(316.0, 0.09), (386.0, 0.06), (702.0, 0.14), (884.0, 0.16)];
+    let faint = [(182.0, 0.002), (582.0, 0.004), (1018.0, 0.003)];
+    let axes = |intervals: &[(f32, f32)]| {
+        let (a, b) = generators(&voice(intervals)).expect("a plane");
+        (a.cents, b.cents)
+    };
+    assert_eq!(axes(&firm), axes(&[&firm[..], &faint].concat()));
+}
+
+#[test]
+fn a_voice_whose_intervals_never_agree_still_gets_chords() {
+    // No two of these leave a third between them. A rough interval in every chord
+    // beats no chords.
+    let awkward = voice(&[(100.0, 0.10), (550.0, 0.08), (700.0, 0.12)]);
+    let (a, b) = generators(&awkward).expect("a plane");
+    assert_eq!((a.cents, b.cents), (700.0, 100.0));
 }
 
 #[test]

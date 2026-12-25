@@ -1,110 +1,62 @@
-.studio {
+:host {
+  --page-edge: 1rem;
+
+  display: block;
+}
+
+.device {
+  // In sight while it is being changed: what a slider does shows here.
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
+  // Lit from within, whatever the page is. Said again, or what is written on it would
+  // keep the page's colour.
+  color-scheme: dark;
+  color: var(--mat-sys-on-surface);
+  background: rgb(23 16 48); // dev-lint: allow-hardcoded-color the stage has its own light, in both themes
+  box-shadow: var(--mat-sys-level3);
+
+  // A phone on its side: staying in sight, it would leave no room for anything else.
+  @media (max-height: 30rem) {
+    position: relative;
+  }
+}
+
+.watch {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  opacity: 0.7;
+}
+
+.stage {
+  height: clamp(11rem, 32dvh, 26rem);
+}
+
+.page {
+  display: grid;
+  gap: 1.25rem;
+  // Children scroll sideways within themselves and must not widen the page.
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1rem var(--page-edge) 3rem;
+}
+
+.trouble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 1rem;
   padding: 1rem;
-  max-width: 1100px;
-  margin: 0 auto;
-}
+  border-radius: 1rem;
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.live {
-  margin-bottom: 0.75rem;
-
-  .elapsed {
-    font: var(--mat-sys-display-small);
-    // After the shorthand, which would otherwise reset it. Tabular figures stop
-    // the counter jittering sideways as the digits change.
-    font-variant-numeric: tabular-nums;
+  p {
+    flex: 1 1 14rem;
+    margin: 0;
   }
-
-  .meter {
-    margin: 0.5rem 0;
-  }
-}
-
-.take-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.take {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  border-radius: 0.5rem;
-
-  .pick {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.125rem;
-    padding: 0.6rem 0.75rem;
-    border-radius: 0.5rem;
-    color: inherit;
-    text-decoration: none;
-    font: inherit;
-    text-align: left;
-    // The label is the one part a person scans; never let a long one push the
-    // stats or the delete button out of the row.
-    min-width: 0;
-
-    &:hover {
-      background: var(--mat-sys-surface-container-high);
-    }
-
-    .label {
-      font-weight: 500;
-      overflow-wrap: anywhere;
-    }
-
-    .stats {
-      font: var(--mat-sys-body-small);
-      color: var(--mat-sys-on-surface-variant);
-    }
-
-    .badge {
-      // Loud enough to notice while scanning the list, since a clipped take is
-      // worth re-recording rather than analysing.
-      display: inline-block;
-      margin-left: 0.35rem;
-      padding: 0 0.35rem;
-      border-radius: 0.25rem;
-      background: var(--mat-sys-error-container);
-      color: var(--mat-sys-on-error-container);
-
-      // Defining the voice is a statement about the take, not a fault with it,
-      // so it must not borrow the colour that means "re-record this".
-      &.voice {
-        background: var(--mat-sys-primary-container);
-        color: var(--mat-sys-on-primary-container);
-      }
-    }
-  }
-}
-
-.note,
-.hint {
-  color: var(--mat-sys-on-surface-variant);
-  margin: 0;
-}
-
-.error {
-  color: var(--mat-sys-error);
-  margin: 0.75rem 0 0;
-}
-
-.no-voice mat-card-content {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
 }

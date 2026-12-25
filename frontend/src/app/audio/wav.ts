@@ -1,5 +1,6 @@
 /**
- * Minimal WAV writing, so captured audio reaches the backend losslessly.
+ * Minimal WAV writing, so captured audio reaches the backend losslessly, and reading of
+ * the one the backend sends.
  *
  * The backend's analyser takes WAV and nothing else — a deliberately narrow door
  * (see `utterance-analysis/src/wav.rs`). This is the other side of it.
@@ -48,6 +49,25 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
   }
 
   return new Blob([buffer], { type: "audio/wav" });
+}
+
+/**
+ * Both channels of a file as the backend writes its own (`utterance-realisation/src/wav.rs`).
+ * By hand, since a browser's decoder is a process of its own that may not come up, and
+ * then never answers.
+ */
+export function decodeStereo(file: ArrayBuffer): Float32Array<ArrayBuffer>[] {
+  const view = new DataView(file);
+  if (file.byteLength < HEADER_BYTES || view.getUint16(22, true) !== 2 || view.getUint16(34, true) !== 16) {
+    throw new Error("not a file of two channels and sixteen bits");
+  }
+  const frames = Math.floor((file.byteLength - HEADER_BYTES) / 4);
+  return [0, 2].map((ear) =>
+    Float32Array.from(
+      { length: frames },
+      (_, i) => view.getInt16(HEADER_BYTES + 4 * i + ear, true) / INT16_MAX,
+    ),
+  );
 }
 
 /** Concatenate the captured blocks into one contiguous buffer. */

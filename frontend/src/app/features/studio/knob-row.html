@@ -1,0 +1,36 @@
+<div class="name">
+  <button type="button" class="label" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+    {{ knob().label }}
+  </button>
+  @if (moved()) {
+    <button matIconButton type="button" class="reset" [attr.aria-label]="'Put ' + knob().label + ' back'" (click)="reset()">
+      <mat-icon>undo</mat-icon>
+    </button>
+  }
+</div>
+
+<div class="track">
+  <mat-slider discrete [min]="knob().min" [max]="knob().max" [step]="knob().step" [displayWith]="inWords">
+    <input
+      matSliderThumb
+      [attr.aria-label]="knob().label"
+      [attr.aria-valuetext]="reading()"
+      [value]="value()"
+      (input)="drag($event)"
+      (valueChange)="turn($event)"
+    />
+  </mat-slider>
+  @if (moved()) {
+    <!-- Where it starts, so that a hand can find its way back by eye. -->
+    <span class="start" [style.--at]="start()" aria-hidden="true"></span>
+  }
+  <div class="ends" aria-hidden="true">
+    <span>{{ knob().ends[0] }}</span>
+    <span class="reading" [class.moved]="moved()">{{ reading() }}</span>
+    <span>{{ knob().ends[1] }}</span>
+  </div>
+</div>
+
+@if (open()) {
+  <p class="about">{{ knob().about }}</p>
+}

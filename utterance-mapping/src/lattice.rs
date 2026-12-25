@@ -6,77 +6,52 @@
 //!
 //! **The axes are derived, not assumed.** 3:2 and 5:4 are what a harmonic
 //! spectrum makes least rough; taking them as given would assume what this
-//! project re-derives. The generators are minima of the speaker's own roughness
-//! curve. They must be independent: a voice's two deepest minima, the fifth and
-//! the fourth, sum to the octave and span a plane that is secretly a line. A
-//! scale with no independent pair is refused rather than folded flat.
+//! project re-derives. The axes are dips of the speaker's own roughness curve. They
+//! must be independent: a voice's two deepest dips, the fifth and the fourth, sum
+//! to the octave and span a plane that is secretly a line. A voice with no
+//! independent pair is refused rather than folded flat.
 
 use std::fmt;
 
-use crate::tuning::{Degree, Tuning};
+use crate::tuning::{Degree, Tuning, octave_distance};
 
 /// How near two intervals may be before they count as the same one, in cents:
 /// a quarter-tone.
 const SAME_INTERVAL_CENTS: f32 = 50.0;
 
-/// Why a scale spans no lattice. A reason rather than an absence: a declining
-/// mapping otherwise sounds like consonants over silence, indistinguishable from
-/// a broken build, when usually one knob has pruned the scale too hard.
+/// How far from the bottom of a dip an interval still lies in it, in cents.
+const IN_THE_DIP_CENTS: f32 = 20.0;
+
+/// Why a voice spans no lattice: every firm interval it has is the first again, or
+/// the rest of the octave after it. A reason rather than an absence, since a
+/// mapping that declines sounds like consonants over silence.
 #[derive(Clone, Debug, PartialEq)]
-pub enum NoPlane {
-    /// Fewer than two intervals to choose axes from.
-    TooFewIntervals {
-        /// The interior degrees there were, in cents.
-        interior: Vec<f32>,
-    },
-    /// Every interval is the first one again or its complement, so the second
-    /// axis would lie along the first.
-    NoIndependentPair {
-        /// The deepest interval, which would have been the first axis.
-        first: f32,
-        /// The ones tried against it and refused, in cents.
-        rejected: Vec<f32>,
-    },
+pub struct NoPlane {
+    /// The intervals there were, in cents, the firmest first.
+    pub intervals: Vec<f32>,
 }
 
 impl fmt::Display for NoPlane {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Every message names the density knob: lowering it undoes this.
-        match self {
-            NoPlane::TooFewIntervals { interior } => write!(
-                f,
-                "this voice's scale has {} besides the tonic and the octave, and a \
-                 lattice is spanned by two intervals pointing different ways. \
-                 Lowering the scale density keeps more of them.",
-                match interior.as_slice() {
-                    [] => "nothing".to_string(),
-                    [one] => format!("one interval ({})", cents_list(&[*one])),
-                    many => format!("only {} intervals", many.len()),
-                }
+        let found = match self.intervals.as_slice() {
+            [] => "no interval in it rings clearer than those around it".to_string(),
+            some => format!(
+                "the intervals that ring in it ({}) all point one way",
+                some.iter()
+                    .map(|c| format!("{c:.0} cents"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
-            NoPlane::NoIndependentPair { first, rejected } => write!(
-                f,
-                "this voice's scale points one way only: beside {}, every interval \
-                 in it ({}) is that same interval again or the rest of the octave \
-                 after it, so both axes would lie along one line. Lowering the \
-                 scale density keeps more of them.",
-                cents_list(&[*first]),
-                cents_list(rejected)
-            ),
-        }
+        };
+        write!(
+            f,
+            "chords are built from two different intervals of the voice, and {found}. \
+             A long, open \"ah\" recorded for calibration usually has more."
+        )
     }
 }
 
 impl std::error::Error for NoPlane {}
-
-/// Intervals as someone reads them, in the unit the rest of the UI uses.
-fn cents_list(cents: &[f32]) -> String {
-    cents
-        .iter()
-        .map(|c| format!("{c:.0}¢"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
 
 /// Two independent intervals, and the plane they span. See [`generators`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,86 +86,71 @@ impl Lattice {
     }
 }
 
-/// Whether an interval, folded into the octave, is one of the scale's degrees
-/// to within [`SAME_INTERVAL_CENTS`].
-fn is_consonance(candidates: &[Degree], cents: f32) -> bool {
-    let wrapped = cents.rem_euclid(1200.0);
-    let interval = wrapped.min(1200.0 - wrapped);
-    candidates
-        .iter()
-        .any(|d| (d.cents.min(1200.0 - d.cents) - interval).abs() <= SAME_INTERVAL_CENTS)
-}
-
-/// The two intervals a scale is spanned by.
+/// The two intervals a voice's chords are built from.
 ///
-/// ⚠ **A triangle has three intervals, and the third, `a - b`, was never
-/// measured**: the roughness curve rates each degree against the tonic only.
-/// The two deepest minima can put a rough interval inside every chord (axes of
-/// 884 and 702 give 182 cents). So a pair is admitted only if its difference is
-/// also a consonance, and the one whose shallower axis is deepest wins. On a real
-/// voice that gives a fifth and a third: the classical Tonnetz, derived.
+/// ⚠ **A triangle has three sides, and the third, `a - b`, is one nobody chose**:
+/// the two deepest dips can put a rough interval inside every chord (884 and 702
+/// leave 182 cents between them). So a pair is judged by the shallowest dip among
+/// its three sides, then by the shallower of the two axes, then by how rough the
+/// three are together. On a real voice that gives a fifth and a third: the
+/// classical Tonnetz, derived.
 ///
-/// Falls back to the deepest independent pair when no pair qualifies — a rough
-/// interval in every chord beats no mapping. [`NoPlane`] when even that fails.
+/// Where no pair leaves a dip between its ends, the firmest independent pair will
+/// do: a rough interval in every chord beats no chords.
 pub fn generators(tuning: &Tuning) -> Result<(Degree, Degree), NoPlane> {
-    // Interior degrees only: the tonic and the octave span nothing.
-    let mut candidates: Vec<Degree> = tuning
-        .degrees
-        .iter()
-        .copied()
-        .filter(|d| d.depth > 0.0 && d.cents > SAME_INTERVAL_CENTS)
-        .filter(|d| d.cents < 1200.0 - SAME_INTERVAL_CENTS)
-        .collect();
-    candidates.sort_by(|p, q| {
+    let mut dips: Vec<Degree> = tuning.interior().to_vec();
+    // Ties broken by pitch, so the answer is deterministic.
+    dips.sort_by(|p, q| {
         q.depth
             .total_cmp(&p.depth)
-            // Ties broken by pitch, so the answer is deterministic.
             .then(p.cents.total_cmp(&q.cents))
     });
 
-    let interior = |from: usize| candidates[from..].iter().map(|d| d.cents).collect();
-    let Some(&a) = candidates.first() else {
-        return Err(NoPlane::TooFewIntervals {
-            interior: Vec::new(),
-        });
+    let third = |p: &Degree, q: &Degree| {
+        dips.iter()
+            .filter(|d| {
+                (octave_distance(d.cents) - octave_distance(p.cents - q.cents)).abs()
+                    <= IN_THE_DIP_CENTS
+            })
+            .map(|d| d.depth)
+            .fold(0.0f32, f32::max)
     };
-    if candidates.len() < 2 {
-        return Err(NoPlane::TooFewIntervals {
-            interior: interior(0),
-        });
-    }
-    // Whole pairs are searched, because the best triangle is not always built
-    // on the best single interval.
-    let mut best: Option<(Degree, Degree, f32)> = None;
-    for (i, &p) in candidates.iter().enumerate() {
-        for &q in candidates.iter().skip(i + 1) {
-            if !independent(p, q) {
-                continue;
-            }
-            if !is_consonance(&candidates, p.cents - q.cents) {
-                continue;
-            }
-            // The difference may sit slightly off a measured degree, so it is
-            // only checked, and the pair is scored on its two axes.
-            let worst = p.depth.min(q.depth);
-            if best.is_none_or(|(.., b)| worst > b) {
-                best = Some((p, q, worst));
-            }
-        }
-    }
-    if let Some((p, q, _)) = best {
-        return Ok((p, q));
-    }
+    // Either way up, since a chord uses an interval in whichever octave fits.
+    let rough = |cents: f32| {
+        let near = octave_distance(cents).round() as usize;
+        tuning.curve[near] + tuning.curve[tuning.curve.len() - 1 - near]
+    };
 
-    // No pair has a consonant difference: take the rough lattice over none.
-    match candidates.iter().skip(1).find(|d| independent(a, **d)) {
-        Some(&b) => Ok((a, b)),
-        // Every one was the first axis again — the fifth-and-fourth trap.
-        None => Err(NoPlane::NoIndependentPair {
-            first: a.cents,
-            rejected: interior(1),
-        }),
-    }
+    dips.iter()
+        .enumerate()
+        .flat_map(|(i, p)| dips[i + 1..].iter().map(move |q| (*p, *q)))
+        .filter(|(p, q)| independent(*p, *q))
+        .map(|(p, q)| {
+            let axes = p.depth.min(q.depth);
+            let merits = [
+                axes.min(third(&p, &q)),
+                axes,
+                -(rough(p.cents) + rough(q.cents) + rough(p.cents - q.cents)),
+            ];
+            (merits, p, q)
+        })
+        .reduce(|best, next| {
+            let better = next
+                .0
+                .iter()
+                .zip(&best.0)
+                .map(|(n, b)| n.total_cmp(b))
+                .find(|order| order.is_ne());
+            if better == Some(std::cmp::Ordering::Greater) {
+                next
+            } else {
+                best
+            }
+        })
+        .map(|(_, p, q)| (p, q))
+        .ok_or_else(|| NoPlane {
+            intervals: dips.iter().map(|d| d.cents).collect(),
+        })
 }
 
 /// Whether a second interval spans a direction the first does not: the axes
@@ -201,11 +161,8 @@ pub fn generators(tuning: &Tuning) -> Result<(Degree, Degree), NoPlane> {
 /// just major thirds fall 42 cents short of the octave — and those folds are the
 /// ordinary ambiguities of just intonation, further than a vowel walks.
 fn independent(a: Degree, b: Degree) -> bool {
-    let apart = |cents: f32| {
-        let wrapped = cents.rem_euclid(1200.0);
-        wrapped.min(1200.0 - wrapped)
-    };
-    apart(b.cents - a.cents) > SAME_INTERVAL_CENTS && apart(a.cents + b.cents) > SAME_INTERVAL_CENTS
+    octave_distance(b.cents - a.cents) > SAME_INTERVAL_CENTS
+        && octave_distance(a.cents + b.cents) > SAME_INTERVAL_CENTS
 }
 
 /// A triangle of the lattice: three mutually adjacent points, the unit of

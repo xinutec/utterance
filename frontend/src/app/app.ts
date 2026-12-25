@@ -1,9 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
-import { MatIconModule } from "@angular/material/icon";
-import { MatMenuModule } from "@angular/material/menu";
-import { RouterLink, RouterOutlet } from "@angular/router";
+import { RouterOutlet } from "@angular/router";
 import { Scaffold } from "@xinutec/ui-scaffold";
 
 import { AuthState } from "./auth";
@@ -15,15 +13,7 @@ import { Telemetry } from "./telemetry";
   templateUrl: "./app.html",
   styleUrl: "./app.scss",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    MatButtonModule,
-    MatCardModule,
-    MatIconModule,
-    MatMenuModule,
-    RouterLink,
-    RouterOutlet,
-    Scaffold,
-  ],
+  imports: [MatButtonModule, MatCardModule, RouterOutlet, Scaffold],
 })
 export class App {
   /**

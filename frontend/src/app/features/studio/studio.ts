@@ -1,110 +1,162 @@
-import { DecimalPipe } from "@angular/common";
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from "@angular/core";
+import { Clipboard } from "@angular/cdk/clipboard";
+import { Location } from "@angular/common";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ViewContainerRef,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+} from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
-import { MatCardModule } from "@angular/material/card";
+import { MatExpansionModule } from "@angular/material/expansion";
 import { MatIconModule } from "@angular/material/icon";
-import { MatProgressBarModule } from "@angular/material/progress-bar";
-import { MatTooltipModule } from "@angular/material/tooltip";
-
+import { MatMenuModule } from "@angular/material/menu";
 import { Router, RouterLink } from "@angular/router";
+import { Dialogs, ScaffoldActions, scaffoldTitle } from "@xinutec/ui-scaffold";
 
-import { Recorder } from "../../audio/recorder";
-import { Help } from "../../help";
-import type { RecordingMeta } from "../../models";
+import { Player } from "../../audio/player";
+import { ControlsStore } from "../../controls-store";
+import { RecordingsApi } from "../../recordings-api";
 import { RecordingsStore } from "../../recordings-store";
+import { Feedback } from "../../shared/feedback";
+import { NameDialog, type NameAsked } from "../../shared/name-dialog";
+import { Controls } from "./controls";
+import { Measured } from "./measured";
+import { Moods } from "./moods";
+import { Stage } from "./stage";
+import { StudioState } from "./studio-state";
+import { THEATRE, Theatre } from "./theatre";
+import { Transport } from "./transport";
 
-/** Target take length, in seconds. Not enforced — just what the UI suggests. */
-const TARGET_SECONDS = 30;
-
+/** One take as an instrument: the music it makes, playing while it is shaped. */
 @Component({
   selector: "app-studio",
   templateUrl: "./studio.html",
   styleUrl: "./studio.scss",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { "(document:keydown.space)": "space($event)" },
   imports: [
-    DecimalPipe,
-    Help,
+    Controls,
     MatButtonModule,
-    RouterLink,
-    MatCardModule,
+    MatExpansionModule,
     MatIconModule,
-    MatProgressBarModule,
-    MatTooltipModule,
+    MatMenuModule,
+    Measured,
+    Moods,
+    RouterLink,
+    ScaffoldActions,
+    Stage,
+    Transport,
   ],
+  providers: [StudioState],
 })
-export class Studio implements OnInit {
+export class Studio {
+  readonly state = inject(StudioState);
   readonly store = inject(RecordingsStore);
-  readonly recorder = inject(Recorder);
+  private readonly api = inject(RecordingsApi);
+  private readonly clipboard = inject(Clipboard);
+  private readonly controls = inject(ControlsStore);
+  private readonly dialogs = inject(Dialogs);
+  private readonly feedback = inject(Feedback);
+  private readonly here = inject(ViewContainerRef);
+  private readonly location = inject(Location);
+  private readonly player = inject(Player);
   private readonly router = inject(Router);
 
-  /** Open a take just stored: it is what the person came to see. */
-  private readonly goTo = (id: string): void => {
-    void this.router.navigate(["/take", id]);
-  };
+  /** From the route, `take/:id`. */
+  readonly id = input.required<string>();
 
-  /**
-   * True while no take says who the speaker is — read from the take list, so
-   * the page offers the next move before a render is refused.
-   */
-  readonly needsCalibration = computed(
-    () => !this.store.recordings().some((take) => take.role === "calibration"),
-  );
+  /** What is known of the take, once the list has come. */
+  readonly take = computed(() => this.store.take(this.id()));
+  readonly download = computed(() => this.api.renderUrl(this.id(), this.state.query()));
 
-  /** Capture problems, which are this component's own — not the store's. */
-  readonly captureError = signal<string | null>(null);
+  /** Whether the picture has the whole screen. */
+  readonly watching = signal(false);
 
-  readonly targetSeconds = TARGET_SECONDS;
-  readonly captureSupported = Recorder.supported;
-
-  ngOnInit(): void {
+  constructor() {
+    scaffoldTitle(() => this.take()?.label ?? { text: "Take", provisional: true });
+    this.controls.ensure();
     this.store.refresh();
+
+    effect(() => {
+      const id = this.id();
+      if (this.controls.knobs().length === 0) return;
+      untracked(() => {
+        const link = new URLSearchParams(this.location.path().split("?")[1]);
+        // `before` is another whole query within this one, and no setting of its own.
+        const before = link.get("before");
+        link.delete("before");
+        this.state.open(id, link.toString(), before);
+      });
+    });
+
+    // The address says what is playing, so a reload and a bookmark come back to it.
+    effect(() => {
+      if (this.state.id() === null) return;
+      this.location.replaceState(`/take/${this.id()}`, this.state.query());
+    });
+
+    inject(DestroyRef).onDestroy(() => {
+      this.player.close();
+    });
   }
 
-  async startRecording(): Promise<void> {
-    this.captureError.set(null);
-    this.store.clearError();
-    try {
-      await this.recorder.start();
-    } catch (err: unknown) {
-      // Usually a denied permission prompt, which the person can fix.
-      this.captureError.set(
-        err instanceof DOMException && err.name === "NotAllowedError"
-          ? "microphone access was refused — allow it in the browser's site settings and try again"
-          : err instanceof Error
-            ? err.message
-            // Never `String(err)`, which reads "[object Object]".
-            : "the microphone could not be opened",
-      );
-    }
+  /** The space bar plays and stops, unless it is pressing or typing something. */
+  space(event: Event): void {
+    const { target } = event;
+    const busy =
+      target instanceof HTMLElement &&
+      target.closest("button, a, input, textarea, [role='button'], [role='menuitem']") !== null;
+    if (busy) return;
+    event.preventDefault();
+    this.player.toggle();
   }
 
-  async stopRecording(): Promise<void> {
-    const take = await this.recorder.stop();
-    if (!take) {
-      this.captureError.set("nothing was captured — is the right input device selected?");
-      return;
-    }
-    this.store.upload(take.wav, `take ${new Date().toLocaleTimeString()}`, "material", this.goTo);
+  watch(): void {
+    this.watching.set(true);
+    // Opened from here, so that it has this page's state.
+    this.dialogs
+      .open(Theatre, { ...THEATRE, viewContainerRef: this.here })
+      .afterClosed()
+      .subscribe(() => {
+        this.watching.set(false);
+      });
   }
 
-  async cancelRecording(): Promise<void> {
-    await this.recorder.cancel();
+  copyLink(): void {
+    // With what it is compared with, so that both people hear the same two things.
+    const query = new URLSearchParams(this.state.query());
+    if (this.state.changed()) query.set("before", this.state.write(this.state.before()));
+    const copied = this.clipboard.copy(`${window.location.origin}/take/${this.id()}?${query.toString()}`);
+    this.feedback.tell(copied ? "Link copied" : "The link could not be copied");
   }
 
-  onFileChosen(event: Event): void {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement)) return;
-    const file = input.files?.[0];
-    if (file) this.store.upload(file, file.name, "material", this.goTo);
-    // Clear it, so choosing the same file twice in a row still fires a change.
-    input.value = "";
+  rename(): void {
+    const take = this.take();
+    if (!take) return;
+    const asked: NameAsked = { title: "Rename", label: "Name", name: take.label, action: "Rename" };
+    this.dialogs
+      .open<NameDialog, NameAsked, string>(NameDialog, { data: asked })
+      .afterClosed()
+      .subscribe((label) => {
+        if (label !== undefined) this.store.amend(take, { label });
+      });
   }
 
-  /**
-   * Turn a take into the voice, or stop it being one — on the row, for takes
-   * that never went through the guided steps.
-   */
-  toggleRole(meta: RecordingMeta): void {
-    this.store.setRole(meta, meta.role === "calibration" ? "material" : "calibration");
+  toggleVoice(): void {
+    const take = this.take();
+    if (take) this.store.amend(take, { role: take.role === "calibration" ? "material" : "calibration" });
+  }
+
+  remove(): void {
+    const take = this.take();
+    if (!take) return;
+    this.store.remove(take);
+    void this.router.navigate(["/"]);
   }
 }

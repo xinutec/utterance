@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from "@angular/core";
 
 import type { RecordingDetail, RecordingMeta, Role, SpeakerCorner } from "./models";
-import { ApiError, RecordingsApi, type ApiFailure } from "./recordings-api";
+import { ApiError, RecordingsApi, UNEXPLAINED } from "./recordings-api";
 import { Feedback } from "./shared/feedback";
 
 /**
@@ -17,6 +17,8 @@ export class RecordingsStore {
   /** Takes deleted but still inside their Undo window: hidden, not yet gone. */
   private readonly leaving = signal<ReadonlySet<string>>(new Set());
   readonly recordings = computed(() => this.stored().filter((take) => !this.leaving().has(take.id)));
+  /** Whether the list has arrived at all: until then, none is not nothing. */
+  readonly listed = signal(false);
   readonly selected = signal<RecordingDetail | null>(null);
 
   /**
@@ -32,6 +34,7 @@ export class RecordingsStore {
     this.api.list().subscribe({
       next: (list) => {
         this.stored.set(list);
+        this.listed.set(true);
       },
       error: (err: unknown) => {
         this.fail(err);
@@ -70,15 +73,16 @@ export class RecordingsStore {
     });
   }
 
-  /** Store a take and open it; `stored` hears its id, to navigate there. */
+  /** Store a take; `stored` hears its id, to go there. */
   upload(wav: Blob, label: string, role: Role = "material", stored?: (id: string) => void): void {
     this.busy.set(true);
     this.error.set(null);
     this.api.upload(wav, label, role).subscribe({
-      next: (detail) => {
-        this.selected.set(detail);
+      next: (meta) => {
         this.busy.set(false);
-        stored?.(detail.meta.id);
+        // Listed at once, so the screen it opens on knows its name.
+        this.stored.update((list) => [meta, ...list.filter((take) => take.id !== meta.id)]);
+        stored?.(meta.id);
         this.refresh();
       },
       error: (err: unknown) => {
@@ -88,15 +92,14 @@ export class RecordingsStore {
   }
 
   /**
-   * Say whether a stored take defines the voice. Refreshes the whole list,
-   * since the role changes the scale, the vowel space and the tonic.
+   * Rename a take, or say whether it defines the voice. Refreshes the whole list,
+   * since a role changes the scale, the vowel space and the tonic.
    */
-  setRole(meta: RecordingMeta, role: Role): void {
-    this.busy.set(true);
+  amend(meta: RecordingMeta, change: { label?: string; role?: Role }): void {
     this.error.set(null);
-    this.api.setRole(meta.id, role).subscribe({
-      next: () => {
-        this.busy.set(false);
+    this.api.amend(meta.id, change).subscribe({
+      next: (now) => {
+        this.stored.update((list) => list.map((take) => (take.id === now.id ? now : take)));
         if (this.selected()?.meta.id === meta.id) this.open(meta.id);
         this.refresh();
       },
@@ -104,6 +107,11 @@ export class RecordingsStore {
         this.fail(err);
       },
     });
+  }
+
+  /** What is known about a take, once the list has arrived. */
+  take(id: string): RecordingMeta | undefined {
+    return this.recordings().find((take) => take.id === id);
   }
 
   /**
@@ -145,32 +153,30 @@ export class RecordingsStore {
     });
   }
 
-  audioUrl(id: string): string {
-    return this.api.audioUrl(id);
-  }
-
   clearError(): void {
     this.error.set(null);
   }
 
   private fail(err: unknown): void {
     this.busy.set(false);
-    this.error.set(err instanceof ApiError ? explain(err.failure) : String(err));
+    this.error.set(explain(err));
   }
 }
 
 /**
- * Wording for each failure class: what happened and what to do. A rejected
+ * What to tell a person about a failure: what happened and what to do. A rejected
  * recording uses the backend's message, which says how short it was.
  */
-function explain(failure: ApiFailure): string {
+export function explain(err: unknown): string {
+  if (!(err instanceof ApiError)) return UNEXPLAINED;
+  const { failure } = err;
   switch (failure.kind) {
     case "offline":
-      return "the backend is not responding — is `scripts/dev.sh` still running?";
+      return "The server is not answering. Check the connection and try again.";
     case "rejected":
       return failure.message;
     case "server":
-      return `the backend failed to handle that (${failure.code}) — check its log`;
+      return `Something went wrong on the server (${failure.code}). Nothing was lost.`;
     case "unknown":
       return failure.message;
   }

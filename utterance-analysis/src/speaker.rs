@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::stats::{percentile, sort};
 use crate::voiceprint::Voiceprint;
 
 /// Identifies the profiling function; bump it for any change to the output, as
@@ -316,19 +317,4 @@ pub fn profile(voiceprints: &[&Voiceprint]) -> SpeakerProfile {
             })
             .flatten(),
     }
-}
-
-/// Sort ascending with a total order, so a NaN is filed at an end, not a panic.
-fn sort(values: &mut [f32]) {
-    values.sort_by(f32::total_cmp);
-}
-
-/// Linear-interpolated percentile of an ascending slice, so one more frame moves
-/// a bound slightly instead of stepping it.
-fn percentile(sorted: &[f32], p: f32) -> f32 {
-    debug_assert!(!sorted.is_empty(), "percentile of nothing");
-    let rank = p * (sorted.len() - 1) as f32;
-    let lo = rank.floor() as usize;
-    let hi = rank.ceil() as usize;
-    sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo as f32)
 }

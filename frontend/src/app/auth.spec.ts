@@ -79,7 +79,7 @@ describe("the sign-in wall", () => {
     const auth = TestBed.inject(AuthState);
     // The value has to be encoded, or a path with a query string would end the
     // return_to parameter early and land them somewhere else.
-    window.history.replaceState({}, "", "/compare?a=1");
-    expect(auth.signInUrl()).toBe("/login?return_to=%2Fcompare%3Fa%3D1");
+    window.history.replaceState({}, "", "/calibrate?a=1");
+    expect(auth.signInUrl()).toBe("/login?return_to=%2Fcalibrate%3Fa%3D1");
   });
 });

@@ -19,10 +19,11 @@ the voiceprint as the interface between its layers.
 | stress hierarchy | **not started** | Needed for meter; the continuous mappings sidestep it. |
 | phone-class segmentation | **not started** | Needed for the symbol stream. |
 
-All three layers exist and the chain runs end to end from a browser: calibration
-takes yield a scale, a timbre palette and a detune; an utterance yields a score;
-the score renders to audio on demand at `/api/recordings/{id}/render`, with every
-mapping choice reachable as a query parameter and published as a slider.
+All three layers exist and the chain runs end to end from a browser: guided vowels
+give a scale, a palette of timbres and a detune; an utterance in that world gives a
+score; the score is arranged, and played live by the page or into a file at
+`/api/recordings/{id}/render`. Every mapping choice is a query parameter and a
+published slider.
 
 ## The mappings
 
@@ -30,22 +31,25 @@ In rough order of how much each unlocks.
 
 1. **Tuning from measured partials.** *Built* — `utterance-mapping/src/tuning.rs`.
    A Plomp–Levelt roughness curve over the speaker's own measured spectrum,
-   swept from unison to the octave, with its deep minima read as scale degrees.
-   On real calibration takes:
+   swept from unison to the octave, with its minima read as notes: all of them, each
+   with how deep it is, and how many a piece plays is the `notes` knob. On real
+   calibration takes:
 
    - **Reproducible across takes** of the same vowel, to the cent, even where
      individual partials differ by several dB. The curve integrates over every
      pair, so per-partial wobble barely moves it.
-   - **Not reproducible across vowels.** One speaker's *ah*, *ee* and *oo* gave
-     scales of very different sizes — an open *ah* a nearly-just scale of eight
-     degrees, an *ee* the fifth alone. See the open question below.
+   - **Not reproducible across vowels.** For one speaker an open *ah* gave a dozen
+     notes, and *ee* and *oo* the fourth and the fifth alone. See the open question
+     below.
    - **Audibly not 12-TET.** Several degrees sit well over ten cents off equal
      temperament, and 7:5 at 582 cents has no tempered equivalent.
 
-2. **Harmony from vowel space.** *Built, twice* — `field.rs` and `tonnetz.rs`.
-   The field stacks voices at a fixed degree spacing and walks the whole stack
-   with the vowel: polyphony from articulation, every moment the same chord at a
-   different pitch.
+2. **Harmony from vowel space.** *Built, twice* — `field.rs` and `tonnetz.rs`, which
+   a listener meets as Flow and Chords.
+
+   In the field every voice follows an aim of its own up the speaker's scale. The
+   vowel slides the root, opening the mouth spreads the voices, and nothing ever
+   stops.
 
    The Tonnetz maps the two dimensions of vowel space onto a harmonic lattice
    spanned by two of the speaker's own consonances, and quantises position on it
@@ -55,16 +59,16 @@ In rough order of how much each unlocks.
      move, so a sustained vowel is a sustained chord and the derived tuning has
      something to be audible *in*. Every other stream keeps moving underneath.
    - **Voice leading falls out of the geometry.** Neighbouring triangles share
-     two of three pitches, and a kept pitch keeps its frequency, so a chord
-     change holds two voices and steps one. Nobody wrote that rule.
+     two of three pitches, and every voice takes the note nearest an aim that does
+     not move (`voicing.rs`), so a chord change keeps most voices where they are.
+     Nobody wrote that rule.
    - `hold` (hysteresis in space) and `settle` (a minimum dwell in time) decide
      how readily the harmony follows the mouth — together, whether a chord rings.
 
-   **Heard against each other by both listeners: neither wins.** Both "sound a
-   bit like music", and both stay (see *Freedom is a feature*). That settles the
-   question the Tonnetz was built to ask — a held harmony is not better than a
-   sliding one by enough to prefer it — and redirects effort to what both lack:
-   nothing operates above the phrase, and there is no meter.
+   Heard against each other by both listeners, neither won, and both stay (see
+   *Freedom is a feature*). The renders they heard could not hold a pitch, which is
+   the one thing the Tonnetz is about, so that is no verdict on holding. What both
+   lack is not in doubt: nothing operates above the phrase, and there is no meter.
 
 3. **Meter from stress hierarchy.** Nested strong/weak grouping from syllable
    prominence. Blocked on stress measurement, but off the critical path: the
@@ -80,8 +84,9 @@ In rough order of how much each unlocks.
   cannot separate the two; a continuously glided vowel demonstrates it. Tuning
   the threshold needs ground truth on speech, so the onset tests assert bounds
   rather than counts. The real fix is the stress hierarchy, which carries a cue
-  flux does not. The `notes` mapping inherits this: its rhythm is wrong, and it
-  is kept because comparing mappings is how any of them get judged.
+  flux does not. The `notes` mapping inherits this: it also strikes where the vowel
+  slides to another note without an onset, so a held phrase is not one long note, but
+  its rhythm is only loosely the speaker's.
 
 - **Ground truth for syllables should come from the text, not the audio.**
   Marking syllable onsets by ear was built (`/label`, recoverable at `5ff52dd`)
@@ -105,11 +110,6 @@ In rough order of how much each unlocks.
   *how many slots got filled*, and optimising that proxy would undo the reason
   the per-frame rule exists.
 
-- **Analysis is not cheap.** Measuring partials runs a 2048-point FFT on every
-  steady frame, so a take costs seconds rather than milliseconds. Fine once per
-  recording, but a re-analysis sweep after a schema bump is something you wait
-  for.
-
 - **Speech does not hold a chord.** `src/bin/dwell.rs` measures how long each
   Tonnetz chord rings. Sustained and sung takes spend most of their time in
   rings of a second or more — long enough for a tuning to be perceptible — while
@@ -118,22 +118,19 @@ In rough order of how much each unlocks.
   `hold` cannot (a chord held for seconds that flicks to a neighbour for two
   frames and back) without freezing anything; past a point on speech it lags
   enough to chase the mouth and makes new short rings, which is why it is a
-  published range. It defaults to 0, reproducing the behaviour before it
-  existed; where it should sit is a question for the ear.
+  published range. What does help is `pace`: at a third of the speed a syllable is
+  long enough to be a chord, which is where moods like *Cathedral* start.
 
-- **The Tonnetz says nothing about register.** Each voice takes whichever octave
-  of its pitch class falls nearest a target, which keeps common tones at common
-  frequencies. It does nothing a voice-leading rule would recognise — no contrary
-  motion, no avoidance of parallels, no bass line. Whether any of that is wanted
-  is a taste question.
+- **The Tonnetz says nothing about register.** Each voice takes the note and the
+  octave nearest its aim, which keeps common tones at common frequencies. It does
+  nothing a voice-leading rule would recognise — no contrary motion, no avoidance of
+  parallels, no bass line. Whether any of that is wanted is a taste question.
 
-- **A scale of the fourth and the fifth spans no lattice.** `density` high enough
-  prunes a real scale to the tonic, the fifth and the octave: one direction, no
-  plane. `Lattice::from_tuning` then fails with a reason, the render answers 422
-  `unplayable` naming the intervals and the knob that undoes it, and the voice
-  summary carries the same verdict so the page can say so before a player is
-  pointed anywhere. Where the threshold falls is a fact about the speaker, so
-  nothing clamps the slider.
+- **A voice whose only intervals are the fourth and the fifth has no chords**: they
+  point one way, and a plane needs two. `Lattice::from_tuning` then fails with a
+  reason, the piece answers 422 `unplayable` with it, and the voice summary lists the
+  mapping among its `refusals`. It is a fact about the vowels that were recorded, and
+  no slider brings it about or undoes it.
 
 - **Not every stream is read.** `src/bin/streams.rs` correlates every stream a
   mapping reads, over the sounding frames of every take. Tilt earns admission —
@@ -157,8 +154,7 @@ In rough order of how much each unlocks.
   On voiced frames YIN's aperiodicity is near zero, so the field's breath came
   almost entirely from consonants and pauses. The `air` knob adds the high band's
   breath through the vowels, taking whichever of the two is more breathy per
-  frame; it defaults to 0, reproducing the sound from before. Where it should sit
-  is a question for the ear.
+  frame. It starts at none, and several moods raise it.
 
 - **Nothing operates above the phrase.** The field moves at three timescales —
   level, articulation, prosodic drift — and the longest is two seconds. A piece
@@ -193,7 +189,7 @@ daily work.
 
 - **A stored voiceprint is a cache, not a record.** The audio is the source of
   truth and analysis is a pure function of it, so `SCHEMA_VERSION` identifies the
-  analyser and `Store::ensure_current` re-derives anything stale. Bump it for
+  analyser and the store re-derives anything stale. Bump it for
   *any* change to the output, algorithm as much as shape: a shape change fails
   loudly on deserialise, an algorithm change is silent.
 
@@ -212,16 +208,16 @@ daily work.
 
 - **A take says what it is for, and only calibration takes define the
   speaker.** `Role::Calibration` or `Role::Material`, declared at upload or
-  later through `PUT /api/recordings/{id}/role`, defaulting to material. The
+  later through `PATCH /api/recordings/{id}`, defaulting to material. The
   store holds other people's singing to render; pooled into the profile it would
   describe an anatomy belonging to nobody. This is role, not ownership — there
   is one user.
 
   - **One take per calibration step, most recent wins.** A step is re-recorded
     because the earlier take was bad; averaging would keep it counting.
-  - **The role survives re-analysis.** It is not in the audio, so
-    `ensure_current` carries it across; defaulting it would dissolve the speaker
-    on the next schema bump.
+  - **The role survives re-analysis.** It is not in the audio, so the store
+    carries it across; defaulting it would dissolve the speaker on the next schema
+    bump.
   - **A store with no calibration take refuses to render** and says to record
     the guided vowels.
   - **A vowel's identity comes from the prompt, not the audio.** A take carries
@@ -235,8 +231,8 @@ daily work.
   `Material`, `KnobName`, `ErrorCode`, `CalibrationStep` and `Role` are Rust
   enums exported by ts-rs, so a name the backend does not serve cannot be written
   in the frontend and a rename is a build error on both sides. Dispatch goes
-  through `Mapping::score_with`, whose exhaustive match means a new mapping does
-  not compile until it has a score. Where a `&'static str` must restate a serde
+  through `Mapping::score`, whose exhaustive match means a new mapping does not
+  compile until it has a score. Where a `&'static str` must restate a serde
   spelling, a test round-trips it.
 
 - **A knob is declared once.** `knobs!` in `utterance-mapping/src/params.rs`
@@ -256,13 +252,15 @@ daily work.
   which is why the field's pitch drift is relative to the profile's tonic, not
   the take's median.
 
-- **Control is exercised by learning the mapping, not by playing it live.**
-  Real-time would force analysis to become causal and give up non-causal pitch
-  tracking and whole-take statistics, before anyone knows whether the mapping is
-  worth performing. Deterministic mapping plus fast iteration gets most of the
-  control: record, hear it, adjust, sing it again. Determinism is also the
-  strongest argument for no ML — a singer can only build a mental model of a
-  system that answers the same way twice.
+- **The voice is not performed live; the knobs are.** Real-time analysis would have
+  to be causal and give up non-causal pitch tracking and whole-take statistics,
+  before anyone knows whether the mapping is worth performing. Deterministic mapping
+  plus fast iteration gets most of the control: record, hear it, adjust, sing it
+  again. Determinism is also the strongest argument for no ML — a singer can only
+  build a mental model of a system that answers the same way twice.
+
+  Everything after the voiceprint is live: a knob is heard as it turns. So a piece
+  has to be worked out in a tenth of a second, which rules out nothing yet.
 
   **Constraint kept while this holds:** mappings stay frame-local where they
   can, so real-time remains reachable. The speaker profile is measured once per
@@ -271,9 +269,9 @@ daily work.
 - **Freedom is a feature** (the user, on hearing the Lattice against the field and
   liking both). Keeping alternatives is worth something in itself: a mapping is
   not on probation waiting to be beaten. The same instinct runs through the code
-  — nothing clamps `density` where the lattice refuses, anything arguable is a
-  parameter, a published range is a promise. The person listening goes where
-  they want, and the software says what happened rather than preventing it.
+  — anything arguable is a parameter, a published range is a promise. The person
+  listening goes where they want, and the software says what happened rather than
+  preventing it.
 
   **What it rules out:** converging on one blessed mapping, removing a knob
   because the default beats its ends, and narrowing a range to the part that
@@ -288,42 +286,42 @@ daily work.
 
 - **Anything arguable is a parameter, not a constant.** If a value could
   reasonably be chosen differently it belongs in `params::Params` and is
-  reachable from the render URL. A new knob's default reproduces the behaviour
-  from before it existed, so renders stay comparable.
+  reachable from the render URL. Its default is what a piece starts from, so it is a
+  setting that sounds well, and it may move. What somebody kept does not move with
+  it: a kept version is stored with every knob written out.
 
 - **A knob says which mappings it reaches, and whether it is primary.** A slider
-  shown while a mapping that ignores it plays moves and changes nothing, so the
-  knob declares its mappings and `tests/api.rs` renders each against every
-  mapping it claims, failing if the audio is unchanged. `Knob::primary` splits
-  the controls that decide what kind of piece this is from those that adjust a
-  piece you have: an instrument panel of equal-weight sliders is a set of things
-  to get wrong, and a panel nobody dares touch costs evidence. Primary is not a
-  ranking by audible authority — `bind` is primary because it is the axis the
-  project argues about, `spacing` for how much it changes. `reach` was moved
-  out by ear: a claim about what matters, made by the person listening, beats a
-  claim about what *ought* to matter.
+  shown while a mapping that ignores it plays moves and changes nothing. So the knob
+  declares its mappings, and `tests/sound.rs` listens to both its ends in each: bytes
+  that differ are no evidence, since a knob can change every sample and still not be
+  heard. `Knob::primary` splits the controls that decide what kind of piece this is
+  from those that adjust a piece you have: an instrument panel of equal-weight
+  sliders is a set of things to get wrong, and a panel nobody dares touch costs
+  evidence. Primary is not a ranking by how much is heard — `bind` is primary because
+  it is the axis the project argues about. `reach` was moved out by ear: a claim about
+  what matters, made by the person listening, beats a claim about what *ought* to
+  matter.
 
 - **A published range is a promise about every position on it.** Every value a
-  slider can reach either makes a sound or refuses and says which setting to
-  move — never a valid 200 carrying nothing. Checked over whole ranges by
-  `every_setting_a_slider_can_reach_either_sounds_or_says_why_not`. Clamping the
-  range instead was rejected: where the lattice gives out moves per speaker, and
-  a slider that silently stopped somewhere different for everyone would be a
-  worse lie than the refusal.
+  slider can reach makes a sound (`every_position_of_every_slider_makes_a_sound`).
+  Nothing refuses because of where a slider stands, and nothing clamps quietly to the
+  part that sounds good today.
 
-- **The mapping publishes its own controls.** `GET /api/controls` serves the
-  knob table and the mappings, and the UI builds its sliders from that, so a knob
-  added in Rust appears with no frontend change and a range cannot drift.
+- **The mapping publishes its own controls.** `GET /api/controls` serves the knob
+  table, the mappings and the moods, and the page holds no name, range or word of its
+  own about any of them. A knob added in Rust appears with no frontend change.
 
-- **A comparison is a link.** `/compare` plays two settings at once with one
-  muted, so switching is instant and at the same moment of the piece, and draws
-  each stream's difference scaled to its own largest gap. The page reads `take`,
-  `a` and `b` from its URL and writes its state back, each side a whole settings
-  query encoded inside the outer one. A comparison is this project's unit of
-  evidence and there are two listeners in two places: passed on as instructions,
-  they hear two slightly different things and disagree about a result neither
-  heard. A URL is input from outside, so an unpublished knob is dropped and an
-  out-of-range value clamped.
+- **A mood is settings with a name, and so is a kept version.** Neither can do
+  anything the sliders cannot, so whatever somebody likes they can also take apart.
+  Moods live beside the knobs because they are nothing but where to put them
+  (`moods.rs`); a kept version belongs to its take and is stored with it.
+
+- **A comparison is a link.** A comparison is this project's unit of evidence and
+  there are two listeners in two places: passed on as instructions, they hear two
+  slightly different things and disagree about a result neither heard. So what is
+  playing is always in the address, and a copied link carries what it was compared
+  with as `before`, a whole settings query inside the outer one. A URL is input from
+  outside, so an unpublished knob is dropped and an out-of-range value clamped.
 
 - **One stream drives one parameter.** What a listener hears as variety is how
   many things can move *independently*; a mapping that quietly reads one stream
@@ -331,13 +329,12 @@ daily work.
   `src/bin/streams.rs` checks it.
 
 - **A lattice is judged by its worst interval.** The roughness curve measures
-  each degree against the tonic only, so the third interval of a triangle — the
-  difference of the two axes — was never measured. A pair is admitted only if
-  that difference is also a consonance, and the chosen pair is the one whose
-  *shallowest* minimum is deepest. On the voice measured so far this yields a
-  fifth and a minor third, whose difference is the just major third: the
-  classical Tonnetz, derived rather than assumed. Where no pair qualifies it
-  falls back to the deepest independent pair.
+  each degree against the tonic only, and a chord has a third interval in it nobody
+  chose: the difference of the two axes. So a pair of axes is as good as the
+  shallowest of those three dips (`lattice::generators`). On the voice measured so far
+  this gives a fifth and a third, whose difference is the other third: the classical
+  Tonnetz, derived rather than assumed. Where no pair leaves a dip between its ends,
+  the firmest independent pair will do.
 
 - **`bind` binds the note, not the lattice.** A lattice point's pitch is
   `x·a + y·b`, so binding the axes would move far-out chords by more than a
@@ -346,38 +343,28 @@ daily work.
   speaker's own scale unconditionally and `bind` is applied to each sounding
   pitch.
 
-- **The bundle budget describes this app, not a public one.** The
-  initial-bundle warning is 900 kB rather than `ng new`'s 500: this is served to
-  two people, not to strangers on a mobile connection. About four fifths of it is
-  Angular, Material and the CDK, for components the app uses. The fleet's route
-  rule forbids lazy loading, so every screen ships in the first load. The error
-  ceiling is untouched.
+- **The bundle budget describes this app, not a public one.** It is set well above
+  `ng new`'s: this is served to two people, not to strangers on a mobile connection.
+  Nine tenths of it is Angular, Material and the CDK, for components the app uses. The
+  fleet's route rule forbids lazy loading, so every screen ships in the first load.
+  The error ceiling is untouched.
 
 ## Open questions
 
-- **Is the derived tuning audible?** `bind` interpolates each degree between the
-  speaker's scale (1) and equal temperament (0). On the field mapping the two are
-  almost indistinguishable by ear. `src/bin/beating.rs` shows why: at 1 the
-  strongest partial coincidences in a chord beat at a fraction of a hertz, at 0 at
-  5–14 Hz — a real physical difference that needs roughly a second of stable
-  chord to hear, and the field never holds still that long.
+- **How should the derived tuning be heard?** *Whether* it can be is settled: it
+  can, for most of the time on every take, sung or spoken (`hear --take … bind=1
+  bind=0`). It long seemed inaudible because the synthesiser could not hold a
+  pitch: a phase that lost its digits let a still voice drift by a semitone and
+  more within a minute, against the dozen cents a tuning is about. Every verdict by
+  ear from before that was fixed was given on such a render.
 
-  The Tonnetz holds chords, and `dwell` shows sustained and sung takes ringing
-  long enough while speech does not. So the question is narrower: **is it audible
-  on sung material?** The honest listening test is a pair — one sung take where
-  the numbers say yes, one spoken take where they say no. Hearing a difference on
-  both would mean the difference is not the tuning. On the Tonnetz a `bind`
-  change can occasionally send a voice across an octave boundary, which is more
-  noticeable than the tuning; compare in the middle of a held chord and discount
-  the leaps.
+  What is open is what it should be *like*. A held chord in the speaker's scale
+  locks its partials together, which is steadier but also a little rougher than the
+  same chord tempered.
 
-- **Which knobs change what anyone hears?** `src/bin/authority.rs` measures each
-  knob on each continuous mapping along several axes — pitch (maximum *and*
-  typical, since a knob that mostly nudges and occasionally re-registers a voice
-  does two things), chord roughness, loudness balance, colour, ring duration and
-  consonant level — and deliberately does not sum them: weights would be a claim
-  about what matters, which is what the listening is meant to settle. Every axis
-  is there because its absence produced a false zero.
+- **What does each knob do to an ear?** `hear --knobs` turns every one from end to
+  end and names what changes, in steps of what a listener just notices. It counts
+  several qualities and does not add them up: which of them matters is taste.
 
 - **Should a listener be able to perceive the connection back to the voice?**
   The largest single constraint on the mapping layer: a perceptible link keeps
@@ -400,13 +387,12 @@ daily work.
   a tract shape, so "the speaker's scale" is undefined until the vowel is pinned
   down. Candidates: a single nominated calibration vowel, the union of several,
   or a scale that changes with the vowel being sung — the most interesting and
-  the most likely to be unusable. `tuning::MIN_DEPTH` (the `density` knob) decides
-  when a dip counts as a note, and part of the spread between vowels is that
-  threshold rather than the voice.
+  the most likely to be unusable. Every dip counts as a note, the firmest played
+  first, so the spread between vowels is the voice's own and not a threshold's.
 
-  Until it is settled, `src/voice.rs` picks the calibration take yielding the
-  richest scale and `?calibration=<id>` overrides it. The obvious criterion —
-  most steady frames — picks a long *ee* whose scale is the fifth alone over a
-  shorter *ah* with eight degrees: measurement quality and musical usefulness
+  Until it is settled, `src/voice.rs` picks the calibration take with the most firm
+  notes and `?calibration=<id>` overrides it. The obvious criterion —
+  most steady frames — picks a long *ee* with two notes to rest on over a
+  shorter *ah* with several: measurement quality and musical usefulness
   point in opposite directions, which is itself an argument that this has to be
   answered deliberately.

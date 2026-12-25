@@ -11,12 +11,12 @@ those constraints are run.
 The output is not meant to sound like a voice. Two people reading the same
 sentence should produce audibly different pieces, each internally consistent.
 
-The chain runs end to end: guided calibration takes yield a scale and a timbre
-derived from the speaker's own spectrum; an utterance in that world yields a
-score; the score renders to audio. The browser records takes, shows each
-voiceprint, plays the derived music with every mapping choice on a slider, and
-compares two settings side by side. `docs/roadmap.md` says what is next and
-which decisions are settled.
+The chain runs end to end: a few guided vowels give a scale and a timbre derived
+from the speaker's own spectrum, and an utterance in that world becomes a piece.
+In the browser the piece plays while it is shaped: moods to start from, every
+choice the mapping makes on a slider, what it was before one tap away, and in
+words what a listener would notice between the two. `docs/roadmap.md` says what is
+next and which decisions are settled.
 
 ## Layout
 
@@ -24,10 +24,11 @@ which decisions are settled.
 | ----------------------- | -------------------------------------------------------------- |
 | `utterance-analysis`    | Pure DSP core: audio in, voiceprint out. No IO, no opinions.   |
 | `utterance-mapping`     | Musical decisions over a voiceprint. Where the opinions live.  |
-| `utterance-realisation` | Score to audio. Additive synthesis, no decisions.              |
-| `src`                   | axum server: recordings, analysis, renders, the static bundle. |
+| `utterance-realisation` | Score to audio. Additive synthesis, no musical decisions.      |
+| `utterance-hearing`     | Audio in: would a listener notice, and what? No other layer.   |
+| `src`                   | axum server: recordings, analysis, pieces, the static bundle.  |
 | `src/bin`               | Research tools that measure what the mappings do.              |
-| `frontend`              | Angular app: capture, calibrate, inspect, listen, compare.     |
+| `frontend`              | Angular app: record, calibrate, play and shape a piece.        |
 | `android`               | A WebView wrapper with microphone access.                      |
 | `docs`                  | Design intent. Start with `architecture.md`, then `roadmap.md`. |
 

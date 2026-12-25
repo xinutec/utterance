@@ -34,6 +34,8 @@ function goodTake(overrides: Partial<Fixture> = {}): RecordingDetail {
       onsetCount: 1,
       peak: 0.5,
       clipped: f.clipped,
+      schemaVersion: 9,
+      sketch: { level: [], pitch: [] },
     },
     voiceprint: {
       schemaVersion: 4,

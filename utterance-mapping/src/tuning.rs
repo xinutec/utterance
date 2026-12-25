@@ -6,8 +6,9 @@
 //! spectrum gives a scale unrelated to just intonation. For voices the minima are
 //! all near 3:2 and 4:3; what differs is which are deep.
 //!
-//! Arguable choices: the octave repeats, a minimum is a note when deeper than
-//! [`MIN_DEPTH`], and unison and octave are degrees by fiat.
+//! Every dip is kept, however shallow, with how deep it is; how many of them a
+//! piece plays is a mapping's choice ([`Tuning::scale`]). Decided by fiat: the
+//! octave repeats, and it and the unison are notes.
 
 use serde::{Deserialize, Serialize};
 use utterance_analysis::partials::Partials;
@@ -18,10 +19,18 @@ use crate::dissonance::{self, Component};
 /// pitch difference anyone hears.
 pub const RESOLUTION: usize = 1200;
 
-/// How deep a dip must be to count as a note, as a fraction of the curve's
-/// range. Most minima are two partials sliding past each other; this is the most
-/// arguable number in the crate.
-pub const MIN_DEPTH: f32 = 0.02;
+/// Depth from which a dip is a place to rest, as a fraction of the curve's range.
+/// Shallower ones are mostly two partials sliding past each other.
+const FIRM: f32 = 0.02;
+
+/// Shallower than this is rounding, not a dip.
+const FAINTEST: f32 = 1e-4;
+
+/// This near the tonic or the octave a dip is that note, not one of its own.
+const SAME_NOTE_CENTS: usize = 50;
+
+/// Notes nearer than this crowd each other, in cents: a little under a semitone.
+const CROWDED_CENTS: f32 = 90.0;
 
 /// One note of a derived scale.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,10 +57,56 @@ pub struct Tuning {
     pub curve: Vec<f32>,
 }
 
+impl Tuning {
+    /// The dips between the tonic and the octave.
+    pub fn interior(&self) -> &[Degree] {
+        &self.degrees[1..self.degrees.len() - 1]
+    }
+
+    /// How many notes there are to rest on.
+    pub fn firm(&self) -> usize {
+        self.interior().iter().filter(|d| d.depth >= FIRM).count()
+    }
+
+    /// `count` notes to play with, rising from the tonic and leaving out the
+    /// octave, or as many as the voice has.
+    ///
+    /// The firmest first, except that one crowding a note already in waits until
+    /// the others are: the two firmest thirds of a voice lie 70 cents apart, and
+    /// a scale of five has better uses for its places than both.
+    pub fn scale(&self, count: usize) -> Vec<Degree> {
+        let mut firmest = self.interior().to_vec();
+        firmest.sort_by(|a, b| {
+            b.depth
+                .total_cmp(&a.depth)
+                .then(a.cents.total_cmp(&b.cents))
+        });
+
+        let mut scale = vec![self.degrees[0]];
+        for apart in [CROWDED_CENTS, 1.0] {
+            for degree in &firmest {
+                let clear = scale
+                    .iter()
+                    .all(|other| octave_distance(degree.cents - other.cents) >= apart);
+                if clear && scale.len() < count {
+                    scale.push(*degree);
+                }
+            }
+        }
+        scale.sort_by(|a, b| a.cents.total_cmp(&b.cents));
+        scale
+    }
+}
+
+/// How far apart two pitches are whatever octaves they are in, in cents.
+pub fn octave_distance(cents: f32) -> f32 {
+    let wrapped = cents.rem_euclid(1200.0);
+    wrapped.min(1200.0 - wrapped)
+}
+
 /// Derive a scale from a measured harmonic series, or `None` with fewer than two
-/// partials — nothing to collide, a flat curve. `min_depth` is how deep a dip has to
-/// be to count as a note.
-pub fn from_partials(partials: &Partials, min_depth: f32) -> Option<Tuning> {
+/// partials: nothing to collide, a flat curve.
+pub fn from_partials(partials: &Partials) -> Option<Tuning> {
     let f0 = partials.f0_hz?;
     let spectrum: Vec<Component> = partials
         .partials
@@ -61,12 +116,12 @@ pub fn from_partials(partials: &Partials, min_depth: f32) -> Option<Tuning> {
             amplitude: p.amplitude,
         })
         .collect();
-    from_spectrum(&spectrum, min_depth)
+    from_spectrum(&spectrum)
 }
 
 /// [`from_partials`], from any spectrum: one that is not a voice's gives a scale
 /// that is not just intonation.
-pub fn from_spectrum(spectrum: &[Component], min_depth: f32) -> Option<Tuning> {
+pub fn from_spectrum(spectrum: &[Component]) -> Option<Tuning> {
     if spectrum.len() < 2 {
         return None;
     }
@@ -82,7 +137,7 @@ pub fn from_spectrum(spectrum: &[Component], min_depth: f32) -> Option<Tuning> {
     let curve: Vec<f32> = raw.iter().map(|v| v / peak).collect();
 
     let mut degrees = vec![endpoint(&curve, 0)];
-    degrees.extend(interior_minima(&curve, min_depth));
+    degrees.extend(interior_minima(&curve));
     degrees.push(endpoint(&curve, RESOLUTION));
 
     Some(Tuning { degrees, curve })
@@ -99,16 +154,16 @@ fn endpoint(curve: &[f32], index: usize) -> Degree {
     }
 }
 
-/// Every local minimum deep enough to call a note.
-fn interior_minima(curve: &[f32], min_depth: f32) -> Vec<Degree> {
+/// Every local minimum that is a note of its own.
+fn interior_minima(curve: &[f32]) -> Vec<Degree> {
     let mut found = Vec::new();
-    for i in 1..curve.len() - 1 {
+    for i in SAME_NOTE_CENTS..curve.len() - SAME_NOTE_CENTS {
         // Strict one side, weak the other: a flat valley reports once.
         if !(curve[i] < curve[i - 1] && curve[i] <= curve[i + 1]) {
             continue;
         }
         let depth = prominence(curve, i);
-        if depth >= min_depth {
+        if depth >= FAINTEST {
             found.push(Degree {
                 cents: i as f32,
                 ratio: cents_to_ratio(i as f32),

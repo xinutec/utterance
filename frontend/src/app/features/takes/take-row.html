@@ -1,0 +1,29 @@
+<a class="open" [routerLink]="['/take', take().id]">
+  <canvas #canvas class="shape" aria-hidden="true"></canvas>
+  <span class="words">
+    <span class="label">{{ take().label }}</span>
+    <span class="facts">
+      {{ take().durationS | clock }} · {{ take().createdAtMs | date: "d MMMM" }}
+      @if (take().clipped) {
+        <span class="clipped">· too loud in places</span>
+      }
+    </span>
+  </span>
+</a>
+<button matIconButton type="button" [attr.aria-label]="'More for ' + take().label" [matMenuTriggerFor]="more">
+  <mat-icon>more_vert</mat-icon>
+</button>
+<mat-menu #more="matMenu">
+  <button mat-menu-item type="button" (click)="rename()">
+    <mat-icon>edit</mat-icon>
+    <span>Rename</span>
+  </button>
+  <button mat-menu-item type="button" (click)="toggleVoice()">
+    <mat-icon>record_voice_over</mat-icon>
+    <span>{{ take().role === "calibration" ? "Stop using it as the voice" : "Use it as the voice" }}</span>
+  </button>
+  <button mat-menu-item type="button" (click)="remove()">
+    <mat-icon>delete</mat-icon>
+    <span>Delete</span>
+  </button>
+</mat-menu>

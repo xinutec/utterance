@@ -19,14 +19,17 @@
     clippy::while_float
 )]
 
-pub mod compose;
+pub mod consonants;
 pub mod dissonance;
 pub mod field;
 pub mod lattice;
 pub mod mapping;
+pub mod moods;
+pub mod notes;
 pub mod params;
 pub mod score;
 pub mod streams;
 pub mod tonnetz;
 pub mod tuning;
 pub mod voice;
+pub mod voicing;

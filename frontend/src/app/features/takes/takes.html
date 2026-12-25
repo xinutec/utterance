@@ -1,0 +1,84 @@
+<div class="page">
+  @if (store.error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  <section class="voice" [class.missing]="voice() === null">
+    @if (voice(); as voice) {
+      <app-wheel class="wheel" [scale]="notes()" />
+      <div class="words">
+        <h2>Your voice</h2>
+        <p>
+          Centred on {{ voice.tonicHz | number: "1.0-0" }} Hz, with {{ voice.notes.length }} notes of its own.
+          The dots are where they lie between a piano's twelve.
+        </p>
+        <a matButton routerLink="/calibrate">
+          <mat-icon>mic</mat-icon>
+          Record it again
+        </a>
+      </div>
+    } @else if (voice() === null) {
+      <div class="words">
+        <h2>First, your voice</h2>
+        <p>
+          The music takes its notes and its sound from the way you sing a few vowels. It takes about three
+          minutes, once.
+        </p>
+        <a matButton="filled" routerLink="/calibrate">
+          <mat-icon>mic</mat-icon>
+          Record the vowels
+        </a>
+      </div>
+    }
+  </section>
+
+  @if (store.busy()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Listening to it" />
+  }
+
+  <section>
+    <div class="head">
+      <h2>Takes</h2>
+      <button matButton type="button" [disabled]="store.busy()" (click)="file.click()">
+        <mat-icon>upload_file</mat-icon>
+        Add a file
+      </button>
+      <input #file type="file" accept="audio/*" hidden (change)="chosen($event)" />
+    </div>
+    @if (material().length > 0) {
+      <ul>
+        @for (take of material(); track take.id) {
+          <li><app-take-row [take]="take" /></li>
+        }
+      </ul>
+    } @else if (store.listed()) {
+      <p class="empty">Nothing yet. Half a minute of talking is enough to start with.</p>
+    }
+  </section>
+
+  @if (vowels().length > 0) {
+    <mat-expansion-panel>
+      <mat-expansion-panel-header>
+        <mat-panel-title>What the voice is made from</mat-panel-title>
+      </mat-expansion-panel-header>
+      <ng-template matExpansionPanelContent>
+        <ul>
+          @for (take of vowels(); track take.id) {
+            <li><app-take-row [take]="take" /></li>
+          }
+        </ul>
+      </ng-template>
+    </mat-expansion-panel>
+  }
+
+  @if (!canRecord) {
+    <p class="empty">{{ cannotRecord }} Files can still be added.</p>
+  }
+</div>
+
+@if (canRecord) {
+  <button matFab extended type="button" class="record" [disabled]="store.busy()" (click)="record()">
+    <mat-icon>mic</mat-icon>
+    Record
+  </button>
+}

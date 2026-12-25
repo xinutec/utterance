@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { concatBlocks, encodeWav } from "./wav";
+import { concatBlocks, decodeStereo, encodeWav } from "./wav";
 
 /** Read the encoded blob back as a DataView so the bytes can be asserted on. */
 async function bytes(blob: Blob): Promise<DataView> {
@@ -64,6 +64,30 @@ describe("encodeWav", () => {
 
     expect(view.byteLength).toBe(44);
     expect(view.getUint32(40, true)).toBe(0);
+  });
+});
+
+describe("decodeStereo", () => {
+  /** Two moments, a different level in each ear. */
+  const file = (channels: number): ArrayBuffer => {
+    const view = new DataView(new ArrayBuffer(52));
+    view.setUint16(22, channels, true);
+    view.setUint16(34, 16, true);
+    [32767, 0, -32767, 16384].forEach((x, i) => {
+      view.setInt16(44 + 2 * i, x, true);
+    });
+    return view.buffer;
+  };
+
+  it("gives each ear its own samples", () => {
+    const [left, right] = decodeStereo(file(2));
+    expect([...(left ?? [])]).toEqual([1, -1]);
+    expect(right?.[1]).toBeCloseTo(0.5, 3);
+  });
+
+  it("refuses what is not such a file, instead of playing it as noise", () => {
+    expect(() => decodeStereo(file(1))).toThrow();
+    expect(() => decodeStereo(new ArrayBuffer(12))).toThrow();
   });
 });
 

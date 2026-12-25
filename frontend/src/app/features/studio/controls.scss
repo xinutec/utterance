@@ -1,0 +1,87 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.made {
+  mat-button-toggle-group {
+    display: flex;
+    max-width: 26rem;
+  }
+
+  mat-button-toggle {
+    flex: 1;
+    text-align: center;
+  }
+
+  mat-icon {
+    margin-right: 0.25rem;
+    vertical-align: middle;
+  }
+
+  .about {
+    margin: 0.5rem 0 0;
+    min-height: 2.5rem;
+    font: var(--mat-sys-body-medium);
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.groups {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  margin-top: 0.5rem;
+
+  // Side by side where there is the room. The first has the wheel in it, and is as
+  // tall as the other two together.
+  @media (min-width: 700px) {
+    grid-template: auto 1fr / repeat(2, minmax(0, 1fr));
+
+    .group:first-child {
+      grid-row: span 2;
+    }
+  }
+
+  @media (min-width: 1050px) {
+    grid-template: auto / repeat(3, minmax(0, 1fr));
+
+    .group:first-child {
+      grid-row: auto;
+    }
+  }
+}
+
+.group {
+  min-width: 0;
+  padding: 0.75rem 1rem 0.5rem;
+  border-radius: 1.25rem;
+  background: var(--mat-sys-surface-container-low);
+
+  h2 {
+    margin: 0 0 0.25rem;
+    font: var(--mat-sys-title-medium);
+  }
+}
+
+.wheel {
+  height: 11rem;
+  margin: 0.25rem 0;
+}
+
+.caption {
+  margin: 0 0 0.5rem;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+  text-align: center;
+}
+
+.more {
+  // Its picture under the names above, and not its padding.
+  margin-left: -0.75rem;
+}
+
+.moved {
+  color: var(--mat-sys-primary);
+}

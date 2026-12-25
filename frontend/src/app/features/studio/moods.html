@@ -1,0 +1,40 @@
+<div class="head">
+  <h2>Start from</h2>
+  <button matButton type="button" (click)="state.surprise()">
+    <mat-icon>casino</mat-icon>
+    Surprise me
+  </button>
+  <button matButton type="button" [disabled]="state.piece() === null" (click)="keep()">
+    <mat-icon>bookmark_add</mat-icon>
+    Keep
+  </button>
+</div>
+
+<ul #row class="moods">
+  @for (start of starts(); track start.kept?.keptAtMs ?? start.name) {
+    <li>
+      <button
+        type="button"
+        class="mood"
+        [class.playing]="start.name === playing()"
+        [attr.aria-pressed]="start.name === playing()"
+        (click)="state.pickUp(start.query)"
+      >
+        <app-mood-picture class="picture" [settings]="start.settings" [knobs]="knobs()" />
+        <span class="name">{{ start.name }}</span>
+        <span class="about">{{ start.about }}</span>
+      </button>
+      @if (start.kept; as kept) {
+        <button
+          matIconButton
+          type="button"
+          class="forget"
+          [attr.aria-label]="'Let go of ' + kept.name"
+          (click)="forget(kept)"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </li>
+  }
+</ul>

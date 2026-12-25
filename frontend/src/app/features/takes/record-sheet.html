@@ -1,0 +1,19 @@
+<div class="sheet">
+  @if (trouble(); as why) {
+    <p class="trouble" role="alert">{{ why }}</p>
+    <div class="actions">
+      <button matButton type="button" (click)="discard()">Close</button>
+      <button matButton="filled" type="button" (click)="start()">Try again</button>
+    </div>
+  } @else {
+    <p class="ask">Say something, or sing it.</p>
+    <app-recording [targetS]="plentyS" />
+    <div class="actions">
+      <button matButton type="button" (click)="discard()">Discard</button>
+      <button matFab extended type="button" [disabled]="!recorder.recording()" (click)="finish()">
+        <mat-icon>stop</mat-icon>
+        Done
+      </button>
+    </div>
+  }
+</div>

@@ -12,12 +12,12 @@ use utterance::http_trace::loggable;
 fn an_ordinary_request_keeps_its_parameters() {
     // These are the point of logging at all: two renders of one take differ
     // only in their query, so a line without it cannot tell them apart.
-    let uri: Uri = "/api/recordings/abc/render?mapping=tonnetz&density=0.2"
+    let uri: Uri = "/api/recordings/abc/render?mapping=tonnetz&voices=3"
         .parse()
         .unwrap();
     assert_eq!(
         loggable(&uri),
-        "/api/recordings/abc/render?mapping=tonnetz&density=0.2"
+        "/api/recordings/abc/render?mapping=tonnetz&voices=3"
     );
 }
 
@@ -45,7 +45,7 @@ fn an_authorization_code_never_reaches_the_log() {
 fn the_login_target_is_redacted_too() {
     // Not itself a credential — but it is attacker-chosen text echoed into a
     // log, and the signed state built from it is not worth writing down either.
-    let uri: Uri = "/login?return_to=/compare".parse().unwrap();
+    let uri: Uri = "/login?return_to=/calibrate".parse().unwrap();
     assert_eq!(loggable(&uri), "/login?<redacted>");
 }
 

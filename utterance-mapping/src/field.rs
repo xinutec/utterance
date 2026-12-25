@@ -3,8 +3,8 @@
 //!
 //! - **f0** — the whole field transposes with it, heavily smoothed: prosody as
 //!   slow harmonic drift.
-//! - **vowel frontness** walks a root through the speaker's scale; **openness**
-//!   spreads the voices around it; **F3** opens or clusters the top.
+//! - **vowel frontness** slides the root; **openness** spreads the voices above it;
+//!   **F3** pulls the top away or in.
 //! - **spectral flux** stirs the texture: rhythm without notes.
 //! - **energy** sets loudness and how many voices are audible.
 //! - **spectral centroid** sets the colour, in the speaker's brightness range.
@@ -18,88 +18,90 @@
 
 use utterance_analysis::voiceprint::Voiceprint;
 
-use crate::compose::field_score;
-use crate::params::{self, Params};
-use crate::score::{Field, Score};
-use crate::streams::Streams;
+use crate::params::{Params, bind_scale};
+use crate::score::Field;
+use crate::streams::{Streams, frames};
 use crate::voice::Voice;
+use crate::voicing::{Held, aims, gain, glide};
 
 /// Voices the field sounds with by default: a texture, each voice still audible.
 pub const VOICES: usize = 5;
 
-/// Quietest the field ever falls, relative to its loudest moment: never silent,
-/// or it is a sequence of events again, but low enough to be a rest.
-pub(crate) const FLOOR: f32 = 0.02;
+/// How far an open vowel spreads the voices and a closed one gathers them, as a
+/// share of the spread between.
+const OPENING: f32 = 0.35;
 
-/// Build the continuously sounding field for a take, or `None` with no scale to
-/// place voices in.
-pub fn compose(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Field> {
-    let params = params.sane();
-    let tuning = params::bind_toward_equal(&voice.tuning, params.bind);
-    let degrees = &tuning.degrees;
-    // The octave duplicates the tonic, so it is not a separate choice.
-    let choices = degrees.len().saturating_sub(1);
-    if choices == 0 || vp.frame.count == 0 {
+/// The same for the lips, at the top voice and `voicing = 1`.
+const LEAN: f32 = 0.4;
+
+/// Widest the voices are laid out, in octaves, so none climbs out of hearing.
+const MAX_SPAN: f32 = 4.0;
+
+/// The continuously sounding field for a take, or `None` for a take with nothing
+/// in it.
+pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params) -> Option<Field> {
+    let count = vp.frame.count;
+    if count == 0 {
         return None;
     }
+    let scale = bind_scale(&voice.tuning.scale(params.notes), params.bind);
+    // The scale carries on above the octave, note after note.
+    let note = |n: usize| 1200.0 * (n / scale.len()) as f32 + scale[n % scale.len()].cents;
+    // How many notes up a height is, between them included.
+    let position = |cents: f32| {
+        let octave = (cents / 1200.0).floor();
+        let within = cents - 1200.0 * octave;
+        let below = scale.iter().rposition(|d| d.cents <= within).unwrap_or(0);
+        let base = octave as usize * scale.len() + below;
+        base as f32 + (cents - note(base)) / (note(base + 1) - note(base))
+    };
 
-    let frames = vp.frame.count;
+    let aims = aims(params.voices, params.spread);
+    let top = params.voices.saturating_sub(1).max(1) as f32;
+    let dwell = frames(vp, params.settle);
+    let mut held: Vec<Held> = Vec::new();
+    let mut lines = vec![vec![0.0f32; count]; params.voices];
+    let mut gains = vec![vec![0.0f32; count]; params.voices];
 
-    let heard = Streams::read(vp, voice, params.air);
-
-    let mut voices = vec![vec![0.0f32; frames]; params.voices];
-    let mut gains = vec![vec![0.0f32; frames]; params.voices];
-
-    for i in 0..frames {
-        // The speaker's prosody as a slow transposition.
-        let drift_octaves = heard.drift_octaves[i] * params.drift;
-        let root_octaves = heard.front[i] * params.reach;
-        let base = voice.tonic_hz * 2f32.powf(drift_octaves + root_octaves);
-
-        // An open vowel spreads the voices apart, a closed one gathers them.
-        let spread = 1.0 + heard.open[i];
-
-        // F3 shapes the chord, centred on the speaker's range: high opens the
-        // top, low clusters it.
-        let skew = heard.mouth[i] * params.voicing;
-        let top = (params.voices - 1).max(1) as f32;
-
-        for v in 0..params.voices {
-            // Scaled by height in the stack, so the root stays and the voicing
+    for i in 0..count {
+        let opened = 1.0 + OPENING * (heard.open[i] - 0.5) * 2.0;
+        let skew = LEAN * heard.mouth[i] * params.voicing;
+        let mut below: Option<usize> = None;
+        for (v, aim) in aims.iter().enumerate() {
+            // The lips by height in the stack, so the root stays and the chord
             // opens from the top.
-            let lean = 1.0 + skew * (v as f32 / top);
-            let raw = v as f32 * params.spacing as f32 * spread * lean;
-            let step = (raw.max(0.0) as usize).min(choices * 2);
-            let degree = degrees[step % choices];
-            let octave = (step / choices) as f32;
-            voices[v][i] = base * 2f32.powf(octave) * degree.ratio;
-
-            gains[v][i] = voice_gain(heard.level[i], heard.stir[i], v, &params, 1.0);
+            let height = (aim * opened * (1.0 + skew * v as f32 / top)).min(1200.0 * MAX_SPAN);
+            let place = position(height.max(0.0));
+            if i == 0 {
+                held.push(Held::at(place));
+            }
+            let mine = held[v].step(place, params.hold, dwell);
+            // Never two voices on one note: that is one voice, twice as loud.
+            let mine = below.map_or(mine, |b| mine.max(b + 1));
+            below = Some(mine);
+            lines[v][i] = note(mine);
+            gains[v][i] = gain(heard, i, v, params, 1.0);
         }
     }
 
+    // The root slides with the vowel and drifts with the pitch, and carries the
+    // whole stack along.
+    let root =
+        |i: usize| heard.drift_octaves[i] * params.drift + (heard.front[i] - 0.5) * params.reach;
     Some(Field {
         hop_s: vp.frame.hop_s,
-        voices,
+        voices: lines
+            .iter()
+            .map(|line| {
+                glide(line, vp.frame.hop_s, params)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, cents)| voice.tonic_hz * 2f32.powf(cents / 1200.0 + root(i)))
+                    .collect()
+            })
+            .collect(),
         gains,
-        colour: heard.colour,
-        breath: heard.breath,
+        colour: heard.colour.clone(),
+        breath: heard.breath.clone(),
     })
-}
-
-/// A whole score for this take: the field, plus the speaker's consonants.
-pub fn score(vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
-    let params = params.sane();
-    field_score(vp, voice, params, compose(vp, voice, params))
-}
-
-/// How loud voice `v` of a continuous field is at one frame. Upper voices fade in
-/// as the speaker gets louder and lift with a moving mouth; `weight` is any
-/// per-voice balance a mapping adds. Shared by both continuous mappings, so they
-/// differ only in harmony.
-pub(crate) fn voice_gain(level: f32, stir: f32, v: usize, params: &Params, weight: f32) -> f32 {
-    let top = (params.voices - 1).max(1) as f32;
-    let reach = (level * params.voices as f32) - v as f32;
-    let stirred = 1.0 + params.articulation * stir.clamp(0.0, 1.0) * (v as f32 / top);
-    (level * reach.clamp(0.0, 1.0) * stirred * weight).max(if v == 0 { FLOOR } else { 0.0 })
 }

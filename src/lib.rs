@@ -11,6 +11,7 @@ pub mod config;
 pub mod error;
 pub mod http_trace;
 pub mod routes;
+pub mod sketch;
 pub mod state;
 pub mod store;
 pub mod voice;

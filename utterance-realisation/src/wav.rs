@@ -1,42 +1,54 @@
-//! Rendered samples into a WAV file.
+//! Rendered samples into a WAV file: 16-bit PCM, which every player and browser
+//! takes without argument. The rounding it costs is far below anything audible.
 
-use std::io::Cursor;
+use crate::perform::{RENDER_RATE, Stereo};
 
-use crate::synth::RENDER_RATE;
+/// Bytes of one moment: two ears, sixteen bits each.
+const FRAME: usize = 4;
+const HEADER: usize = 44;
 
-/// Encode mono samples as 16-bit PCM WAV bytes.
-///
-/// Sixteen bits rather than float: this is for listening to, and every player
-/// and browser takes it without argument. The rounding it costs is far below
-/// anything audible in a render that was normalised to headroom.
-#[expect(
-    clippy::expect_used,
-    reason = "hound is fallible because it writes to an arbitrary io::Write, and \
-              this one is a Cursor over a Vec. There is no disk, no handle and no \
-              short write to fail on, so the three Results here are Ok by \
-              construction. Returning a Result instead would put an error case in \
-              every caller's path that no input can reach."
-)]
-pub fn encode(samples: &[f32]) -> Vec<u8> {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: RENDER_RATE,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
+/// Bytes in the file of a sound this many samples long.
+pub fn size(samples: usize) -> usize {
+    HEADER + FRAME * samples
+}
 
-    let mut buffer = Cursor::new(Vec::new());
-    {
-        let mut writer = hound::WavWriter::new(&mut buffer, spec).expect("in-memory writer");
-        for &sample in samples {
-            // Clamped, not wrapped: a sample past full scale that wrapped would
-            // become a loud crack rather than the mild flattening clipping is.
-            let clamped = sample.clamp(-1.0, 1.0);
-            writer
-                .write_sample((clamped * i16::MAX as f32) as i16)
-                .expect("in-memory write");
-        }
-        writer.finalize().expect("in-memory finalize");
-    }
-    buffer.into_inner()
+/// What such a file begins with. It says how much is to come, so that the rest can be
+/// sent as it is made.
+pub fn header(samples: usize) -> Vec<u8> {
+    // Four gigabytes is what the format can say, and six hours.
+    let size = |bytes: usize| u32::try_from(bytes).unwrap_or(u32::MAX).to_le_bytes();
+    let mut out = Vec::with_capacity(HEADER);
+    out.extend(b"RIFF");
+    out.extend(size(HEADER - 8 + FRAME * samples));
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    // Whole numbers, in two channels.
+    out.extend(1u16.to_le_bytes());
+    out.extend(2u16.to_le_bytes());
+    out.extend(RENDER_RATE.to_le_bytes());
+    out.extend((RENDER_RATE * FRAME as u32).to_le_bytes());
+    out.extend((FRAME as u16).to_le_bytes());
+    out.extend(16u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend(size(FRAME * samples));
+    out
+}
+
+/// Samples as they follow the header.
+pub fn samples(sound: &Stereo) -> Vec<u8> {
+    let pairs = sound.left.iter().zip(&sound.right);
+    pairs
+        .flat_map(|(l, r)| [*l, *r])
+        // Clamped, not wrapped: a sample past full scale that wrapped would become a
+        // loud crack rather than the mild flattening clipping is.
+        .map(|x| (x.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)
+        .flat_map(i16::to_le_bytes)
+        .collect()
+}
+
+/// A whole sound as a file.
+pub fn encode(sound: &Stereo) -> Vec<u8> {
+    let mut file = header(sound.left.len());
+    file.extend(samples(sound));
+    file
 }

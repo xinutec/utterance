@@ -20,12 +20,15 @@ function knob(name: Knob["name"]): Knob {
   return {
     name,
     label: name,
+    ends: ["low", "high"],
     min: 0,
     max: 1,
     step: 0.01,
+    unit: "%",
     default: 0.5,
     about: "",
-    mappings: [],
+    group: "harmony",
+    mappings: ["tonnetz"],
     primary: true,
   };
 }
@@ -34,7 +37,11 @@ function mapping(name: MappingChoice["name"]): MappingChoice {
   return { name, label: name, makes: "texture", about: "" };
 }
 
-const CONTROLS: Controls = { knobs: [knob("bind")], mappings: [mapping("tonnetz")] };
+const CONTROLS: Controls = {
+  knobs: [knob("bind")],
+  mappings: [mapping("tonnetz")],
+  moods: [{ name: "Choir", about: "", settings: "mapping=tonnetz" }],
+};
 
 /** A failure shaped the way `recordings-api` really rejects. */
 function refusal(): Observable<never> {
@@ -57,6 +64,7 @@ describe("asking for the knob table", () => {
     store.ensure();
     expect(store.knobs()).toEqual(CONTROLS.knobs);
     expect(store.mappings()).toEqual(CONTROLS.mappings);
+    expect(store.moods()).toEqual(CONTROLS.moods);
   });
 
   it("asks once however many components ask it to", () => {
@@ -87,9 +95,8 @@ describe("asking for the knob table", () => {
 
 describe("when the backend is not there", () => {
   it("stays empty rather than throwing", () => {
-    // Without the table the studio still renders at the mapping's defaults.
-    // Only the sliders are missing, so there is nothing here worth an error
-    // banner.
+    // Nothing here to say so with: the studio asks for a piece as well, and that
+    // failure is the one a person sees.
     const { store } = storeWith(refusal);
     expect(() => {
       store.ensure();

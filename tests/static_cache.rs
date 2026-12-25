@@ -35,6 +35,7 @@ impl TestApp {
         )
         .expect("index");
         std::fs::write(static_dir.join("main-HFJIWTLG.js"), "export {};").expect("bundle");
+        std::fs::write(static_dir.join("capture-worklet.js"), "export {};").expect("a worklet");
 
         let cfg = Config {
             bind_addr: "127.0.0.1:0".into(),
@@ -96,6 +97,15 @@ async fn the_content_hashed_bundle_may_be_kept() {
     let (status, cc) = TestApp::new().cache_control("/main-HFJIWTLG.js").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(cc, "public, max-age=31536000, immutable");
+}
+
+/// A file named the same in every build is another file after a deploy: kept, an old
+/// recorder would go on running inside a new app.
+#[tokio::test]
+async fn a_file_without_a_hash_in_its_name_is_asked_for_every_time() {
+    let (status, cc) = TestApp::new().cache_control("/capture-worklet.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cc, "no-cache");
 }
 
 /// A 304 must carry the headers a 200 would, or every revalidation becomes a

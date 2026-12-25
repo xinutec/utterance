@@ -16,15 +16,20 @@ use crate::tuning::{self, Tuning};
 /// from an unsteady take runs to tens of cents, which is a chord, not a tone.
 const MAX_DETUNE_CENTS: f32 = 12.0;
 
+/// How much a voice known from one vowel is tilted to make a darker tone and a
+/// brighter one of it, as a power of the harmonic's number: 4 dB an octave, about
+/// what lies between singing softly and singing out.
+const TILT: f32 = 0.67;
+
 /// A speaker, as far as a mapping is concerned.
 #[derive(Clone, Debug)]
 pub struct Voice {
     /// The scale, derived from this speaker's own spectrum.
     pub tuning: Tuning,
     /// Spectra to move between, ordered dark to bright — one per calibration
-    /// vowel, so the tone can travel the range the throat has.
+    /// vowel, so the tone can travel the range the throat has. Never only one.
     pub palette: Vec<Spectrum>,
-    /// Spread among partials, from the speaker's own pitch instability.
+    /// How far a held voice wanders, from the speaker's own pitch instability.
     pub detune_cents: f32,
     /// The speaker's vowel-space extent, for normalising articulation.
     pub space: VowelSpace,
@@ -46,9 +51,8 @@ impl Voice {
         space: VowelSpace,
         brightness: Option<Brightness>,
         tonic_hz: f32,
-        min_depth: f32,
     ) -> Option<Self> {
-        let tuning = tuning::from_partials(tuning_from, min_depth)?;
+        let tuning = tuning::from_partials(tuning_from)?;
 
         let mut palette: Vec<Spectrum> = palette_from
             .iter()
@@ -57,6 +61,17 @@ impl Voice {
             .collect();
         if palette.is_empty() {
             palette.push(spectrum_of(tuning_from)?);
+        }
+        // One vowel leaves the tone nowhere to go, but a throat has a quieter and a
+        // louder way of singing even that.
+        if let [only] = palette.as_slice() {
+            let tilted = |power: f32| -> Spectrum {
+                only.iter()
+                    .enumerate()
+                    .map(|(i, a)| a * ((i + 1) as f32).powf(power))
+                    .collect()
+            };
+            palette = vec![tilted(-TILT), only.clone(), tilted(TILT)];
         }
 
         Some(Voice {

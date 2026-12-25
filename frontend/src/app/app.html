@@ -25,18 +25,7 @@
     </mat-card>
   </div>
 } @else {
-  <!-- The studio is the app; calibrating and comparing are drilled in from its menu. -->
-  <ui-scaffold title="utterance" [menu]="pages" />
-  <mat-menu #pages="matMenu">
-    <a mat-menu-item routerLink="/calibrate">
-      <mat-icon>mic</mat-icon>
-      <span>Calibrate</span>
-    </a>
-    <a mat-menu-item routerLink="/compare">
-      <mat-icon>compare_arrows</mat-icon>
-      <span>Compare</span>
-    </a>
-  </mat-menu>
+  <ui-scaffold title="utterance" />
 
   <main>
     <router-outlet></router-outlet>

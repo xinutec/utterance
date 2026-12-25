@@ -1,0 +1,175 @@
+//! Places to start: settings that go together, by a name.
+//!
+//! Sixteen sliders are a set of things to get wrong, and the interesting sounds are
+//! several of them moved at once. Beside the knobs, because a mood is nothing but
+//! where to put them.
+
+use crate::mapping::Mapping::{self, Field, Notes, Tonnetz};
+use crate::params::KnobName::{
+    self, AIR, ARTICULATION, BIND, CONSONANTS, DRIFT, HOLD, NOTES, PACE, REACH, RING, SETTLE,
+    SMOOTH, SPACE, SPREAD, TONE, VOICES,
+};
+
+/// Settings that go together.
+#[derive(Clone, Copy, Debug)]
+pub struct Mood {
+    pub name: &'static str,
+    /// What it is like, in a few words.
+    pub about: &'static str,
+    pub mappings: &'static [Mapping],
+    /// The knobs it moves; the rest stay where they start.
+    pub knobs: &'static [(KnobName, f32)],
+}
+
+impl Mood {
+    /// The settings as a render's query string, which is how a page holds them.
+    pub fn settings(&self) -> String {
+        let mappings: Vec<&str> = self.mappings.iter().map(|m| m.name()).collect();
+        std::iter::once(format!("mapping={}", mappings.join(",")))
+            .chain(self.knobs.iter().map(|(knob, to)| format!("{knob}={to}")))
+            .collect::<Vec<_>>()
+            .join("&")
+    }
+}
+
+/// The moods, in the order a person should meet them. The first is where a take is
+/// opened.
+pub const MOODS: &[Mood] = &[
+    Mood {
+        name: "Choir",
+        about: "Chords that breathe with the voice",
+        mappings: &[Tonnetz],
+        knobs: &[
+            (VOICES, 7.0),
+            (SPREAD, 2.5),
+            (SMOOTH, 0.3),
+            (AIR, 0.4),
+            (CONSONANTS, 0.4),
+            (SPACE, 0.5),
+        ],
+    },
+    Mood {
+        name: "Slow tide",
+        about: "Half asleep, and nothing stops",
+        mappings: &[Field],
+        knobs: &[
+            (NOTES, 6.0),
+            (VOICES, 6.0),
+            (SPREAD, 3.0),
+            (PACE, 0.4),
+            (SMOOTH, 0.8),
+            (REACH, 0.6),
+            (TONE, -0.3),
+            (AIR, 0.3),
+            (CONSONANTS, 0.15),
+            (SPACE, 0.7),
+        ],
+    },
+    Mood {
+        name: "Glass",
+        about: "Bells, far apart, ringing on",
+        mappings: &[Notes],
+        knobs: &[
+            (NOTES, 6.0),
+            (PACE, 0.7),
+            (REACH, 1.5),
+            (RING, 5.0),
+            (TONE, 0.4),
+            (CONSONANTS, 0.0),
+            (SPACE, 0.6),
+        ],
+    },
+    Mood {
+        name: "Cathedral",
+        about: "Twelve voices in a great deal of stone",
+        mappings: &[Tonnetz],
+        knobs: &[
+            (VOICES, 12.0),
+            (SPREAD, 3.5),
+            (PACE, 0.35),
+            (SMOOTH, 0.7),
+            (HOLD, 0.6),
+            (TONE, -0.2),
+            (CONSONANTS, 0.2),
+            (SPACE, 1.0),
+        ],
+    },
+    Mood {
+        name: "Music box",
+        about: "Small bells over quiet chords",
+        mappings: &[Tonnetz, Notes],
+        knobs: &[
+            (NOTES, 5.0),
+            (VOICES, 3.0),
+            (SPREAD, 1.5),
+            (SMOOTH, 0.5),
+            (REACH, 1.5),
+            (RING, 1.5),
+            (TONE, 0.3),
+            (CONSONANTS, 0.2),
+            (SPACE, 0.3),
+        ],
+    },
+    Mood {
+        name: "Strings",
+        about: "Four players, close by, following every word",
+        mappings: &[Field],
+        knobs: &[
+            (VOICES, 4.0),
+            (SPREAD, 2.0),
+            (SMOOTH, 0.1),
+            (DRIFT, 0.5),
+            (ARTICULATION, 1.0),
+            (AIR, 0.2),
+            (CONSONANTS, 0.3),
+            (SPACE, 0.15),
+        ],
+    },
+    Mood {
+        name: "Drone",
+        about: "One chord, changing colour",
+        mappings: &[Field],
+        knobs: &[
+            (NOTES, 3.0),
+            (VOICES, 5.0),
+            (SPREAD, 2.5),
+            (PACE, 0.5),
+            (SMOOTH, 1.5),
+            (REACH, 0.0),
+            (DRIFT, 0.1),
+            (TONE, -0.5),
+            (AIR, 0.6),
+            (CONSONANTS, 0.0),
+            (SPACE, 0.6),
+        ],
+    },
+    Mood {
+        name: "Every word",
+        about: "As near to talking as it gets",
+        mappings: &[Tonnetz],
+        knobs: &[
+            (VOICES, 4.0),
+            (SPREAD, 1.5),
+            (SMOOTH, 0.0),
+            (DRIFT, 0.8),
+            (HOLD, 0.1),
+            (SETTLE, 0.02),
+            (ARTICULATION, 1.2),
+            (AIR, 0.6),
+            (CONSONANTS, 1.6),
+            (SPACE, 0.1),
+        ],
+    },
+    Mood {
+        name: "On the piano",
+        about: "The same chords, in everybody's tuning",
+        mappings: &[Tonnetz],
+        knobs: &[
+            (BIND, 0.0),
+            (VOICES, 6.0),
+            (SPREAD, 2.5),
+            (SMOOTH, 0.3),
+            (CONSONANTS, 0.3),
+        ],
+    },
+];

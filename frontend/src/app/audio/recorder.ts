@@ -1,4 +1,4 @@
-import { Injectable, signal } from "@angular/core";
+import { Injectable, computed, signal } from "@angular/core";
 
 import { concatBlocks, encodeWav } from "./wav";
 
@@ -6,7 +6,18 @@ import { concatBlocks, encodeWav } from "./wav";
 export interface Take {
   readonly wav: Blob;
   readonly durationS: number;
-  readonly sampleRateHz: number;
+}
+
+/** How much of the recent level is kept to draw, and how much sound is in a bar of it. */
+const BARS = 96;
+const BAR_S = 0.05;
+
+/** One capture under way, and everything to let go of when it ends. */
+interface Capture {
+  readonly stream: MediaStream;
+  readonly context: AudioContext;
+  readonly node: AudioWorkletNode;
+  readonly blocks: Float32Array[];
 }
 
 /**
@@ -20,17 +31,17 @@ export interface Take {
  */
 @Injectable({ providedIn: "root" })
 export class Recorder {
+  private readonly capture = signal<Capture | null>(null);
   /** Whether a capture is running. */
-  readonly recording = signal(false);
+  readonly recording = computed(() => this.capture() !== null);
   /** Seconds captured so far, updated as blocks arrive. */
   readonly elapsedS = signal(0);
-  /** Live input level in 0..1, for a meter that shows the mic is actually live. */
-  readonly level = signal(0);
+  /** How loud the last few seconds were, 0..1 a bar, oldest first: proof that the microphone hears. */
+  readonly levels = signal<readonly number[]>([]);
 
-  private context?: AudioContext;
-  private stream?: MediaStream;
-  private node?: AudioWorkletNode;
-  private blocks: Float32Array[] = [];
+  /** The capture being opened, so that a second tap joins it and does not open another. */
+  private opening: Promise<void> | null = null;
+  private bar = { peak: 0, samples: 0 };
 
   /** Whether this browser can capture at all — false over plain HTTP. */
   static get supported(): boolean {
@@ -39,8 +50,34 @@ export class Recorder {
 
   async start(): Promise<void> {
     if (this.recording()) return;
+    this.opening ??= this.open().finally(() => {
+      this.opening = null;
+    });
+    await this.opening;
+  }
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
+  /** Stop capturing and return the take, or `null` if nothing was recorded. */
+  async stop(): Promise<Take | null> {
+    const capture = this.capture();
+    if (!capture) return null;
+    const { sampleRate } = capture.context;
+    await this.close();
+
+    const samples = concatBlocks(capture.blocks);
+    if (samples.length === 0) return null;
+    // Clipping is not judged here. It is a property of the audio, so the
+    // analyser measures it once for every take however it arrived — recorded
+    // in this browser or uploaded as a file — and the UI reads that one answer.
+    return { wav: encodeWav(samples, sampleRate), durationS: samples.length / sampleRate };
+  }
+
+  /** Abandon a capture without producing a take. */
+  async cancel(): Promise<void> {
+    await this.close();
+  }
+
+  private async open(): Promise<void> {
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
         echoCancellation: false,
@@ -48,80 +85,59 @@ export class Recorder {
         autoGainControl: false,
       },
     });
-
     // No sampleRate constraint: let the device run natively and record whatever
     // it gives us. Asking the browser to convert adds a resampler we did not
     // write and cannot inspect, and the backend normalises the rate anyway.
     const context = new AudioContext();
-    await context.audioWorklet.addModule("capture-worklet.js");
+    try {
+      await context.audioWorklet.addModule("capture-worklet.js");
+      const node = new AudioWorkletNode(context, "capture-processor");
+      const blocks: Float32Array[] = [];
+      node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        blocks.push(event.data);
+        this.meter(event.data, context.sampleRate);
+      };
+      context.createMediaStreamSource(stream).connect(node);
+      // Worklets only pull input while connected to a destination. Nothing is
+      // played: the processor returns no output, so the destination stays silent
+      // and the microphone is never echoed back into the room.
+      node.connect(context.destination);
 
-    const node = new AudioWorkletNode(context, "capture-processor");
-    node.port.onmessage = (event: MessageEvent<Float32Array>) => this.onBlock(event.data, context.sampleRate);
-
-    context.createMediaStreamSource(this.stream).connect(node);
-    // Worklets only pull input while connected to a destination. Nothing is
-    // played: the processor returns no output, so the destination stays silent
-    // and the microphone is never echoed back into the room.
-    node.connect(context.destination);
-
-    this.context = context;
-    this.node = node;
-    this.blocks = [];
-    this.elapsedS.set(0);
-    this.level.set(0);
-    this.recording.set(true);
-  }
-
-  /** Stop capturing and return the take, or `null` if nothing was recorded. */
-  async stop(): Promise<Take | null> {
-    if (!this.recording()) return null;
-
-    const sampleRateHz = this.context?.sampleRate ?? 48000;
-    await this.teardown();
-
-    const samples = concatBlocks(this.blocks);
-    this.blocks = [];
-    this.recording.set(false);
-    this.level.set(0);
-    if (samples.length === 0) return null;
-
-    // Clipping is not judged here. It is a property of the audio, so the
-    // analyser measures it once for every take however it arrived — recorded
-    // in this browser or uploaded as a file — and the UI reads that one answer.
-    return { wav: encodeWav(samples, sampleRateHz), durationS: samples.length / sampleRateHz, sampleRateHz };
-  }
-
-  /** Abandon a capture without producing a take. */
-  async cancel(): Promise<void> {
-    await this.teardown();
-    this.blocks = [];
-    this.recording.set(false);
-    this.elapsedS.set(0);
-    this.level.set(0);
-  }
-
-  private onBlock(block: Float32Array, sampleRate: number): void {
-    this.blocks.push(block);
-    this.elapsedS.update((s) => s + block.length / sampleRate);
-
-    let peak = 0;
-    for (const s of block) peak = Math.max(peak, Math.abs(s));
-    // Decay the meter rather than tracking the instantaneous peak, so speech
-    // reads as a level rather than flickering with every glottal pulse.
-    this.level.update((current) => Math.max(peak, current * 0.85));
-  }
-
-  private async teardown(): Promise<void> {
-    if (this.node) {
-      this.node.port.onmessage = null;
-      this.node.disconnect();
-      this.node = undefined;
+      this.elapsedS.set(0);
+      this.levels.set([]);
+      this.bar = { peak: 0, samples: 0 };
+      this.capture.set({ stream, context, node, blocks });
+    } catch (err) {
+      // Or the microphone stays open, with its light on and nobody listening.
+      release(stream);
+      await context.close();
+      throw err;
     }
-    this.stream?.getTracks().forEach((t) => {
-      t.stop();
-    });
-    this.stream = undefined;
-    await this.context?.close();
-    this.context = undefined;
   }
+
+  private meter(block: Float32Array, sampleRate: number): void {
+    this.elapsedS.update((s) => s + block.length / sampleRate);
+    for (const sample of block) this.bar.peak = Math.max(this.bar.peak, Math.abs(sample));
+    this.bar.samples += block.length;
+    if (this.bar.samples < BAR_S * sampleRate) return;
+    const { peak } = this.bar;
+    this.levels.update((all) => [...all.slice(1 - BARS), peak]);
+    this.bar = { peak: 0, samples: 0 };
+  }
+
+  private async close(): Promise<void> {
+    const capture = this.capture();
+    if (!capture) return;
+    // Gone first: a tap while the device lets go must find nothing to stop twice.
+    this.capture.set(null);
+    capture.node.port.onmessage = null;
+    capture.node.disconnect();
+    release(capture.stream);
+    await capture.context.close();
+  }
+}
+
+/** Let go of a microphone. */
+function release(stream: MediaStream): void {
+  for (const track of stream.getTracks()) track.stop();
 }

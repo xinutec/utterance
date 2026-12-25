@@ -95,7 +95,7 @@ export class VowelSpace {
     if (points.length === 0) {
       ctx.fillStyle = ink;
       ctx.font = "13px system-ui, sans-serif";
-      ctx.fillText("no voiced frames with both formants", pad.left, pad.top + plot.height / 2);
+      ctx.fillText("No vowels were found in it.", pad.left + 12, pad.top + plot.height - 14);
     }
   }
 

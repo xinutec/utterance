@@ -1,0 +1,69 @@
+<button
+  matFab
+  type="button"
+  class="play"
+  [disabled]="state.piece() === null"
+  [attr.aria-label]="player.playing() ? 'Stop' : 'Play'"
+  (click)="player.toggle()"
+>
+  <mat-icon>{{ player.playing() ? "pause" : "play_arrow" }}</mat-icon>
+</button>
+
+<span class="clock">
+  {{ player.at() | clock }}<span class="whole"> / {{ player.durationS() | clock }}</span>
+</span>
+
+<mat-button-toggle-group
+  class="compare"
+  hideSingleSelectionIndicator
+  aria-label="Hear it as it was, or as it is now"
+  [disabled]="!state.changed()"
+  [value]="state.hearingBefore()"
+  (change)="hear($event.value)"
+>
+  <mat-button-toggle [value]="true">Before</mat-button-toggle>
+  <mat-button-toggle [value]="false">Now</mat-button-toggle>
+</mat-button-toggle-group>
+
+<div class="tools">
+  <button matIconButton type="button" aria-label="Undo" [disabled]="!state.canUndo()" (click)="state.undo()">
+    <mat-icon>undo</mat-icon>
+  </button>
+  <button
+    matIconButton
+    type="button"
+    aria-label="Start again at the end"
+    [class.off]="!player.loops()"
+    [attr.aria-pressed]="player.loops()"
+    (click)="player.loops.set(!player.loops())"
+  >
+    <mat-icon>repeat</mat-icon>
+  </button>
+</div>
+
+<div class="blend">
+  <span aria-hidden="true">Music</span>
+  <mat-slider min="0" max="1" step="0.01">
+    <input
+      matSliderThumb
+      aria-label="From the music to the recording it was made from"
+      [value]="player.voice()"
+      (input)="blend($event)"
+    />
+  </mat-slider>
+  <span aria-hidden="true">Voice</span>
+</div>
+
+<p class="noticed" aria-live="polite">
+  @if (noticed(); as words) {
+    <span class="quiet">Now:</span>
+    {{ words }}
+  }
+</p>
+@if (state.piece() && !state.changed()) {
+  <p class="noticed quiet">Change something, and hear it against this.</p>
+}
+
+@if (player.trouble(); as why) {
+  <p class="trouble" role="alert">{{ why }}</p>
+}

@@ -16,6 +16,10 @@ pub struct Decoded {
     pub channels: u16,
 }
 
+/// Sample rates a recording can have: from a telephone's to the highest any
+/// converter runs at.
+const RATES: std::ops::RangeInclusive<u32> = 4_000..=384_000;
+
 /// Absolute sample value at or above which a sample counts as pinned.
 ///
 /// Just under 16-bit full scale (32767/32768 = 0.99997), so a genuinely
@@ -58,27 +62,36 @@ impl Decoded {
 /// energy envelope depend on the recording's peak, so the same voice recorded
 /// twice at different gains would produce different-looking voiceprints.
 pub fn decode(bytes: &[u8]) -> Result<Decoded, AnalysisError> {
-    let reader = hound::WavReader::new(Cursor::new(bytes))
-        .map_err(|e| AnalysisError::Decode(e.to_string()))?;
+    let undecodable = |e: hound::Error| AnalysisError::Decode(e.to_string());
+    let reader = hound::WavReader::new(Cursor::new(bytes)).map_err(undecodable)?;
     let spec = reader.spec();
 
-    let samples: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => reader
-            .into_samples::<f32>()
-            .collect::<Result<_, _>>()
-            .map_err(|e| AnalysisError::Decode(e.to_string()))?,
+    // Room for as many as it says there are, but no more than could be in it.
+    let mut samples = Vec::with_capacity((reader.len() as usize).min(bytes.len()));
+    match spec.sample_format {
+        hound::SampleFormat::Float => {
+            for sample in reader.into_samples::<f32>() {
+                samples.push(sample.map_err(undecodable)?);
+            }
+        }
         hound::SampleFormat::Int => {
             let full_scale = (1i64 << (spec.bits_per_sample - 1)) as f32;
-            reader
-                .into_samples::<i32>()
-                .map(|s| s.map(|v| v as f32 / full_scale))
-                .collect::<Result<_, _>>()
-                .map_err(|e| AnalysisError::Decode(e.to_string()))?
+            for sample in reader.into_samples::<i32>() {
+                samples.push(sample.map_err(undecodable)? as f32 / full_scale);
+            }
         }
-    };
+    }
 
     if spec.channels == 0 {
         return Err(AnalysisError::Decode("file declares zero channels".into()));
+    }
+    // A header can say anything, and a second of audio said to be a month long is
+    // resampled into a month.
+    if !RATES.contains(&spec.sample_rate) {
+        return Err(AnalysisError::Decode(format!(
+            "file declares {} samples a second",
+            spec.sample_rate
+        )));
     }
     if samples.is_empty() {
         return Err(AnalysisError::Empty);

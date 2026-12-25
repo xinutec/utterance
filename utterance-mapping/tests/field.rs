@@ -1,508 +1,285 @@
-//! The continuous field, checked against the rules it says it follows.
-//!
-//! What these can establish is that every stream reaches the output and moves
-//! the right thing. That the result is musical, they cannot say.
+//! The flowing field: every stream reaches the output and moves the right thing.
+//! That the result is musical, these cannot say.
 
-use utterance_analysis::partials::{Partial, Partials};
-use utterance_analysis::speaker::{Brightness, Span, VowelSpace};
-use utterance_analysis::texture::Texture;
-use utterance_analysis::voiceprint::{Events, Formants, FrameGrid, Pitch, Source, Voiceprint};
-use utterance_mapping::field::{self, VOICES};
+mod common;
+
+use common::*;
+use utterance_analysis::voiceprint::Voiceprint;
+use utterance_mapping::field::VOICES;
+use utterance_mapping::mapping::Mapping;
 use utterance_mapping::params::Params;
 use utterance_mapping::score::Field;
 use utterance_mapping::voice::Voice;
 
-/// The field with every knob where it starts.
-fn compose(vp: &Voiceprint, voice: &Voice) -> Option<Field> {
-    field::compose(vp, voice, Params::default())
+fn compose_as(voice: &Voice, vp: &Voiceprint, params: Params) -> Field {
+    Mapping::Field
+        .score(vp, voice, params)
+        .field
+        .expect("a field")
 }
 
-fn space() -> VowelSpace {
-    VowelSpace::new(300.0, 800.0, 900.0, 2400.0).unwrap()
+fn compose(vp: &Voiceprint, params: Params) -> Field {
+    compose_as(&voice(), vp, params)
 }
 
-/// The speaker's tone brightness range, wide enough for a fixture to move in.
-fn brightness() -> Option<Brightness> {
-    Brightness::new(300.0, 3000.0)
-}
-
-fn calibration() -> Partials {
-    Partials {
-        frames_used: 500,
-        f0_hz: Some(120.0),
-        partials: (1..=16)
-            .map(|k| Partial {
-                number: k,
-                ratio: k as f32,
-                amplitude: 0.9f32.powi(k as i32),
-                presence: 1.0,
-            })
-            .collect(),
-    }
-}
-
-fn voice() -> Voice {
-    let p = calibration();
-    Voice::from_calibration(
-        &p,
-        &[&p],
-        2.0,
-        space(),
-        brightness(),
-        120.0,
-        Params::default().density,
-    )
-    .expect("a voice")
-}
-
-/// A take whose every per-frame series can be set independently.
-fn take(frames: usize) -> Voiceprint {
-    Voiceprint {
-        schema_version: 7,
-        source: Source {
-            sample_rate_hz: 16_000,
-            channels: 1,
-            duration_s: frames as f32 / 100.0,
-            peak: 0.5,
-            clipped_fraction: 0.0,
-        },
-        frame: FrameGrid {
-            analysis_rate_hz: 16_000,
-            hop_s: 0.01,
-            count: frames,
-        },
-        pitch: Pitch {
-            hz: vec![Some(120.0); frames],
-            aperiodicity: vec![0.05; frames],
-            high_band_aperiodicity: vec![None; frames],
-        },
-        formants: Formants {
-            f1: vec![Some(550.0); frames],
-            f2: vec![Some(1650.0); frames],
-            f3: vec![None; frames],
-        },
-        rms_db: vec![-6.0; frames],
-        events: Events {
-            flux: vec![0.0; frames],
-            onset_frames: Vec::new(),
-            onset_times_s: Vec::new(),
-        },
-        partials: Partials {
-            frames_used: 0,
-            f0_hz: None,
-            partials: Vec::new(),
-        },
-        texture: Texture {
-            centroid_hz: vec![500.0; frames],
-            flatness: vec![0.01; frames],
-            tilt_db_per_octave: vec![-9.0; frames],
-        },
-    }
+/// The chord at a frame, in cents above its lowest voice.
+fn chord(field: &Field, frame: usize) -> Vec<f32> {
+    field
+        .voices
+        .iter()
+        .map(|v| cents(v[frame], field.voices[0][frame]))
+        .collect()
 }
 
 #[test]
-fn every_frame_of_the_take_reaches_the_field() {
-    // The whole point: nothing is quantised into events, so the field is exactly
-    // as long as the measurement is.
-    let vp = take(500);
-    let f = compose(&vp, &voice()).expect("a field");
-    assert_eq!(f.frames(), 500);
-    assert_eq!(f.voice_count(), VOICES);
-    for v in &f.voices {
-        assert_eq!(v.len(), 500);
-    }
+fn every_frame_of_the_take_sounds() {
+    // Nothing is cut into events, so the field is as long as the measurement and
+    // never falls quite silent, even where the speaker does.
+    let mut vp = take(5 * SECOND);
+    vp.rms_db[200..300].fill(-90.0);
+    let field = compose(&vp, Params::default());
+    assert_eq!(field.frames(), 5 * SECOND);
+    assert_eq!(field.voice_count(), VOICES);
+    assert!(field.gains[0].iter().all(|g| *g > 0.0));
 }
 
 #[test]
-fn several_voices_sound_at_once() {
-    // Where the note mapping had one pitch at a time, this must have a chord.
-    let vp = take(300);
-    let f = compose(&vp, &voice()).unwrap();
-    let audible = (0..VOICES).filter(|&v| f.gains[v][150] > 0.0).count();
-    assert!(
-        audible >= 3,
-        "only {audible} voices audible in a loud passage"
-    );
-
-    let pitches: Vec<f32> = (0..audible).map(|v| f.voices[v][150]).collect();
-    for pair in pitches.windows(2) {
+fn every_note_of_the_chord_is_one_of_the_scale() {
+    // Including while the voices move: the chord changes by notes, not by degrees
+    // in between, or it would be out of tune most of the time.
+    let voice = voice();
+    let params = Params {
+        notes: 5,
+        ..direct()
+    };
+    let scale = voice.tuning.scale(params.notes);
+    let vp = take(2 * SECOND);
+    for (v, height) in chord(&compose_as(&voice, &vp, params), SECOND)
+        .iter()
+        .enumerate()
+    {
+        let off = scale
+            .iter()
+            .map(|d| (height.rem_euclid(1200.0) - d.cents).abs())
+            .fold(f32::INFINITY, f32::min);
         assert!(
-            pair[1] > pair[0],
-            "voices are not stacked upward: {pitches:?}"
+            off.min(1200.0 - off) < 0.5,
+            "voice {v} at {height:.0} cents"
         );
     }
 }
 
 #[test]
-fn the_field_never_stops() {
-    // A field that falls silent is a sequence of events again, and the silences
-    // in speech are part of its shape rather than gaps in it.
-    let mut vp = take(300);
-    for slot in vp.rms_db.iter_mut().take(200).skip(100) {
-        *slot = -90.0;
+fn no_two_voices_ever_share_a_note() {
+    // Two on one note is one voice, twice as loud: a third of the time, once, with
+    // twelve voices.
+    let vp = swept(4 * SECOND);
+    for voices in [2, 5, 12] {
+        for notes in [3, 7, 12] {
+            for spread in [0.5, 2.0, 4.0] {
+                let field = compose(
+                    &vp,
+                    Params {
+                        voices,
+                        notes,
+                        spread,
+                        ..Params::default()
+                    },
+                );
+                for frame in 0..field.frames() {
+                    assert!(
+                        chord(&field, frame).windows(2).all(|w| w[1] > w[0] + 1.0),
+                        "{voices} voices of {notes} notes over {spread} octaves"
+                    );
+                }
+            }
+        }
     }
-    let f = compose(&vp, &voice()).unwrap();
-    assert!(
-        f.gains[0][150] > 0.0,
-        "the field went silent during a pause"
-    );
 }
 
 #[test]
-fn a_quiet_passage_is_thinner_than_a_loud_one() {
-    // Loudness has to change the texture, not only the level — otherwise the
-    // dynamics are a volume knob rather than something musical.
-    let mut vp = take(400);
-    for slot in vp.rms_db.iter_mut().take(300).skip(200) {
-        *slot = -30.0;
-    }
-    let f = compose(&vp, &voice()).unwrap();
-    let audible_at = |i: usize| (0..VOICES).filter(|&v| f.gains[v][i] > 0.01).count();
-    assert!(
-        audible_at(250) < audible_at(100),
-        "quiet passage had {} voices against {} in the loud one",
-        audible_at(250),
-        audible_at(100)
-    );
+fn a_louder_voice_brings_in_more_voices() {
+    // Otherwise the dynamics are a volume knob and not something musical.
+    let mut vp = take(4 * SECOND);
+    vp.rms_db[200..].fill(-24.0);
+    let field = compose(&vp, direct());
+    let audible = |frame: usize| field.gains.iter().filter(|g| g[frame] > 0.01).count();
+    assert!(audible(300) < audible(100));
+    assert_eq!(audible(100), VOICES);
 }
 
 #[test]
-fn his_prosody_transposes_the_whole_field() {
-    // The speaker's pitch reaches the field as a slow transposition.
-    let mut low = take(600);
-    let mut high = take(600);
-    high.pitch.hz.fill(Some(200.0));
-    low.pitch.hz.fill(Some(100.0));
-
-    let v = voice();
-    let a = compose(&low, &v).unwrap().voices[0][300];
-    let b = compose(&high, &v).unwrap().voices[0][300];
-    assert!(
-        b > a * 1.05,
-        "a higher voice did not lift the field: {a} then {b}"
-    );
+fn one_knock_on_the_microphone_does_not_thin_the_rest() {
+    let mut knocked = take(4 * SECOND);
+    knocked.rms_db[350] = 0.0;
+    let plain = compose(&take(4 * SECOND), direct());
+    let field = compose(&knocked, direct());
+    assert_eq!(field.gains[VOICES - 1][100], plain.gains[VOICES - 1][100]);
 }
 
 #[test]
-fn the_vowel_walks_the_root_through_the_scale() {
-    let mut back = take(600);
-    let mut fronted = take(600);
-    fronted.formants.f2.fill(Some(2350.0));
-    back.formants.f2.fill(Some(950.0));
-
-    let v = voice();
-    let a = compose(&back, &v).unwrap().voices[0][300];
-    let b = compose(&fronted, &v).unwrap().voices[0][300];
-    assert!(b > a * 1.2, "frontness did not move the root: {a} then {b}");
-}
-
-#[test]
-fn a_vowel_that_drops_out_holds_its_position() {
-    // A held vowel is still that vowel while a consonant interrupts it. Falling
-    // back to the middle of the space would make every consonant a lurch.
-    let mut vp = take(400);
-    vp.formants.f2.fill(Some(2350.0));
-    for i in 200..240 {
-        vp.formants.f1[i] = None;
-        vp.formants.f2[i] = None;
-    }
-    let f = compose(&vp, &voice()).unwrap();
-    let ratio = f.voices[0][220] / f.voices[0][150];
-    assert!(
-        (ratio - 1.0).abs() < 0.05,
-        "the field moved by {ratio:.2}x across a gap in the formant track"
-    );
-}
-
-#[test]
-fn refuses_a_take_it_cannot_place_voices_in() {
-    let vp = take(0);
-    assert!(compose(&vp, &voice()).is_none());
-}
-
-#[test]
-fn is_a_pure_function_of_its_input() {
-    let vp = take(300);
-    let v = voice();
-    assert_eq!(compose(&vp, &v), compose(&vp, &v));
-}
-
-#[test]
-fn colour_follows_measured_brightness_rather_than_the_vowel() {
-    // Colour must not be the same normalised F2 that walks the root, or the
-    // timbre could only change when the harmony did. A voice can hold one vowel
-    // and change tone completely — murmured against pressed — and the field has
-    // to hear that.
-    let mut vp = take(400);
-    for slot in vp.texture.centroid_hz.iter_mut().skip(200) {
-        *slot = 2400.0;
-    }
-
-    let f = compose(&vp, &voice()).unwrap();
-    assert!(
-        f.colour[350] > f.colour[50] + 0.2,
-        "a tone that got much brighter moved the colour from {} to {}",
-        f.colour[50],
-        f.colour[350]
-    );
-}
-
-#[test]
-fn the_vowel_alone_does_not_move_the_colour() {
-    // The other half of the same claim: articulation must not stand in for
-    // tone. Same brightness throughout, the vowel swept right across the
-    // speaker's space.
-    let mut vp = take(400);
-    for slot in vp.formants.f1.iter_mut().skip(200) {
-        *slot = Some(780.0);
-    }
-    for slot in vp.formants.f2.iter_mut().skip(200) {
-        *slot = Some(2350.0);
-    }
-
-    let f = compose(&vp, &voice()).unwrap();
-    assert!(
-        (f.colour[350] - f.colour[50]).abs() < 0.01,
-        "the vowel moved the colour from {} to {}",
-        f.colour[50],
-        f.colour[350]
-    );
-    // ...while genuinely moving the harmony, or the fixture proves nothing.
-    assert!(
-        f.voices[0][350] != f.voices[0][50],
-        "the fixture did not actually change the vowel"
-    );
-}
-
-#[test]
-fn a_consonant_does_not_flash_the_colour_white() {
-    // Unvoiced frames are several times brighter than any sustained tone. Read
-    // straight through, every `s` would whiten the whole field for a frame or
-    // two — and the consonants are already sounded as themselves by the noise
-    // layer, so this would be hearing them twice.
-    let mut vp = take(400);
-    for i in 200..210 {
-        vp.pitch.hz[i] = None;
-        vp.texture.centroid_hz[i] = 6000.0;
-    }
-
-    let f = compose(&vp, &voice()).unwrap();
-    assert!(
-        (f.colour[205] - f.colour[50]).abs() < 0.05,
-        "a fricative moved the tone colour from {} to {}",
-        f.colour[50],
-        f.colour[205]
-    );
-}
-
-#[test]
-fn without_a_measured_range_the_colour_holds_still() {
-    // No brightness measurement is an absence of information. Substituting
-    // another stream for it would weld two streams together, so the honest
-    // answer is a colour that does not move.
-    let p = calibration();
-    let voice = Voice::from_calibration(
-        &p,
-        &[&p],
-        2.0,
-        space(),
-        None,
-        120.0,
-        Params::default().density,
-    )
-    .unwrap();
-
-    let mut vp = take(400);
-    for slot in vp.texture.centroid_hz.iter_mut().skip(200) {
-        *slot = 2400.0;
-    }
-
-    let f = compose(&vp, &voice).unwrap();
-    assert_eq!(f.colour[350], f.colour[50]);
-}
-
-/// A voice whose speaker has a measured third-formant range.
-fn voice_with_depth() -> Voice {
-    let p = calibration();
-    let space = space().with_f3(Span::new(2000.0, 3200.0));
-    Voice::from_calibration(
-        &p,
-        &[&p],
-        2.0,
-        space,
-        brightness(),
-        120.0,
-        Params::default().density,
-    )
-    .expect("a voice")
-}
-
-#[test]
-fn the_third_formant_opens_and_clusters_the_chord() {
-    // The dimension the vowel chart cannot see. Two takes with identical F1 and
-    // F2 — the same vowel throughout, by every measure the chart has — differing
-    // only in the mouth shape behind it.
-    let mut rounded = take(300);
-    rounded.formants.f3.fill(Some(2100.0));
-    let mut spread = take(300);
-    spread.formants.f3.fill(Some(3100.0));
-
-    let voice = voice_with_depth();
-    let a = compose(&rounded, &voice).unwrap();
-    let b = compose(&spread, &voice).unwrap();
-
-    let top = VOICES - 1;
-    assert!(
-        b.voices[top][150] > a.voices[top][150],
-        "a spread mouth did not open the chord: top voice {} against {}",
-        b.voices[top][150],
-        a.voices[top][150]
-    );
-    // The root is the anchor and must not move, or this is a transposition
-    // wearing a voicing's clothes.
-    assert_eq!(a.voices[0][150], b.voices[0][150]);
-}
-
-#[test]
-fn voicing_at_zero_ignores_the_third_formant() {
-    let mut rounded = take(300);
-    rounded.formants.f3.fill(Some(2100.0));
-    let mut spread = take(300);
-    spread.formants.f3.fill(Some(3100.0));
-
-    let voice = voice_with_depth();
-    let off = Params {
-        voicing: 0.0,
-        ..Params::default()
+fn the_pitch_of_the_voice_carries_the_whole_chord() {
+    let at = |hz: f32, drift: f32| {
+        let mut vp = take(6 * SECOND);
+        vp.pitch.hz.fill(Some(hz));
+        compose(&vp, Params { drift, ..direct() })
     };
-    let a = field::compose(&rounded, &voice, off).unwrap();
-    let b = field::compose(&spread, &voice, off).unwrap();
-    assert_eq!(a.voices, b.voices);
-}
-
-#[test]
-fn an_unmeasured_third_formant_leaves_the_chord_alone() {
-    // No F3 range is a dimension nobody measured. The field must build exactly
-    // the chord the other streams asked for rather than guess at this one.
-    let mut vp = take(300);
-    vp.formants.f3.fill(Some(3100.0));
-
-    let without = compose(&vp, &voice()).unwrap();
-    let flat = field::compose(
-        &vp,
-        &voice(),
-        Params {
-            voicing: 0.0,
-            ..Params::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(without.voices, flat.voices);
-}
-
-#[test]
-fn a_moving_mouth_stirs_the_upper_voices() {
-    // Rhythm without cutting anything into notes: where the spectrum is changing
-    // fastest, the texture opens. Nothing about the level changes.
-    let mut vp = take(400);
-    for slot in vp.events.flux.iter_mut().take(300).skip(200) {
-        *slot = 0.9;
+    let (low, high) = (at(120.0, 0.5), at(240.0, 0.5));
+    // Half an octave for an octave, and the chord itself unchanged.
+    assert!((cents(high.voices[0][300], low.voices[0][300]) - 600.0).abs() < 1.0);
+    for (a, b) in chord(&low, 300).iter().zip(chord(&high, 300)) {
+        assert!((a - b).abs() < 0.1);
     }
+    assert_eq!(at(120.0, 0.0).voices, at(240.0, 0.0).voices);
+}
 
-    let f = compose(&vp, &voice()).unwrap();
+#[test]
+fn a_fronter_vowel_lifts_the_root() {
+    let at = |vowel| {
+        let mut vp = take(2 * SECOND);
+        say(&mut vp, 0..200, vowel);
+        compose(&vp, direct()).voices[0][100]
+    };
+    assert!(cents(at(FRONT), at(BACK)) > 900.0);
+}
+
+#[test]
+fn an_opener_vowel_spreads_the_chord() {
+    let top = |vowel| {
+        let mut vp = take(2 * SECOND);
+        say(&mut vp, 0..200, vowel);
+        chord(&compose(&vp, direct()), 100)[VOICES - 1]
+    };
+    assert!(top(OPEN) > top(CLOSED) + 500.0);
+}
+
+#[test]
+fn a_consonant_does_not_move_the_vowel() {
+    // The vowel is still that vowel while a consonant interrupts it; falling back
+    // to the middle would make every consonant a lurch.
+    let mut vp = take(4 * SECOND);
+    say(&mut vp, 0..400, FRONT);
+    let whole = compose(&vp, direct());
+    hiss(&mut vp, 200..240, 6000.0, 0.8);
+    let field = compose(&vp, direct());
+    assert!(cents(field.voices[0][220], whole.voices[0][220]).abs() < 1.0);
+    // Nor flash the tone white: consonants sound as themselves.
+    assert!((field.colour[220] - whole.colour[220]).abs() < 0.01);
+}
+
+#[test]
+fn a_mouth_that_hovers_does_not_make_the_chord_flicker() {
+    // Trembling about a boundary changed a note up to twenty times a second.
+    let mut vp = take(10 * SECOND);
+    for i in 0..10 * SECOND {
+        let tremble = 25.0 * (i as f32 * 0.21).sin();
+        vp.formants.f1[i] = Some(MIDDLE.0 + tremble);
+    }
+    let changes = |hold: f32| {
+        let field = compose(&vp, Params { hold, ..direct() });
+        (1..field.frames())
+            .map(|i| {
+                let (was, is) = (chord(&field, i - 1), chord(&field, i));
+                was.iter()
+                    .zip(&is)
+                    .filter(|(a, b)| (*a - *b).abs() > 0.5)
+                    .count()
+            })
+            .sum::<usize>()
+    };
+    assert!(changes(0.0) > 0, "the fixture never crosses a boundary");
+    assert_eq!(changes(1.0), 0);
+}
+
+#[test]
+fn colour_follows_how_bright_the_voice_is_and_not_its_vowel() {
+    // A voice can hold one vowel and change tone completely, murmured against
+    // pressed. Read from the vowel, the timbre could only change with the harmony.
+    let mut brighter = take(4 * SECOND);
+    brighter.texture.centroid_hz[200..].fill(2400.0);
+    let field = compose(&brighter, direct());
+    assert!(field.colour[300] > field.colour[100] + 0.2);
+
+    let mut other_vowel = take(4 * SECOND);
+    say(&mut other_vowel, 200..400, FRONT);
+    let field = compose(&other_vowel, direct());
+    assert_eq!(field.colour[300], field.colour[100]);
+}
+
+#[test]
+fn a_speaker_with_no_measured_brightness_gets_one_colour() {
+    // An absence of information, which no other stream stands in for.
+    let voice = Voice {
+        brightness: None,
+        ..voice()
+    };
+    let mut vp = take(4 * SECOND);
+    vp.texture.centroid_hz[200..].fill(2400.0);
+    let field = compose_as(&voice, &vp, direct());
+    assert_eq!(field.colour[300], field.colour[100]);
+}
+
+#[test]
+fn the_lips_pull_the_top_of_the_chord_and_leave_its_root() {
+    let at = |f3: f32, voicing: f32| {
+        let mut vp = take(2 * SECOND);
+        vp.formants.f3.fill(Some(f3));
+        compose(
+            &vp,
+            Params {
+                voicing,
+                ..direct()
+            },
+        )
+    };
+    let (rounded, spread) = (at(2050.0, 1.0), at(3150.0, 1.0));
+    assert!(chord(&spread, 100)[VOICES - 1] > chord(&rounded, 100)[VOICES - 1]);
+    assert_eq!(rounded.voices[0], spread.voices[0]);
+    assert_eq!(at(2050.0, 0.0).voices, at(3150.0, 0.0).voices);
+}
+
+#[test]
+fn a_busy_mouth_lifts_the_upper_voices_and_not_the_root() {
+    let mut vp = take(4 * SECOND);
+    vp.events.flux[200..300].fill(0.9);
+    // Half as loud, so there is room above.
+    let field = compose(&vp, direct());
     let top = VOICES - 1;
-    assert!(
-        f.gains[top][250] > f.gains[top][50] * 1.1,
-        "flux did not stir the top voice: {} against {}",
-        f.gains[top][250],
-        f.gains[top][50]
-    );
-    // The root carries the level and must not follow the flux, or this is a
-    // volume envelope rather than a change of texture.
-    assert!(
-        (f.gains[0][250] - f.gains[0][50]).abs() < 1e-6,
-        "the root moved with the flux: {} against {}",
-        f.gains[0][250],
-        f.gains[0][50]
-    );
-}
+    assert!(field.gains[top][250] > 1.2 * field.gains[top][50]);
+    assert_eq!(field.gains[0][250], field.gains[0][50]);
 
-#[test]
-fn articulation_at_zero_ignores_the_flux() {
-    let mut vp = take(400);
-    for slot in vp.events.flux.iter_mut().take(300).skip(200) {
-        *slot = 0.9;
-    }
-
-    let f = field::compose(
+    let still = compose(
         &vp,
-        &voice(),
         Params {
             articulation: 0.0,
-            ..Params::default()
+            ..direct()
         },
-    )
-    .unwrap();
-    assert_eq!(f.gains[VOICES - 1][250], f.gains[VOICES - 1][50]);
-}
-
-/// A take whose high band is noisy over frames 200..300 and periodic elsewhere,
-/// with the whole voice periodic throughout — a breathy stretch YIN cannot see.
-fn breathy_middle() -> Voiceprint {
-    let mut vp = take(400);
-    vp.pitch.high_band_aperiodicity = (0..400)
-        .map(|i| Some(if (200..300).contains(&i) { 0.9 } else { 0.1 }))
-        .collect();
-    vp
-}
-
-#[test]
-fn air_at_zero_leaves_the_breath_to_the_whole_voice() {
-    let vp = breathy_middle();
-    let f = compose(&vp, &voice()).unwrap();
-    assert_eq!(f.breath[250], f.breath[50]);
-}
-
-#[test]
-fn air_lets_a_noisy_high_band_breathe_through_a_vowel() {
-    let vp = breathy_middle();
-    let still = compose(&vp, &voice()).unwrap();
-    let f = field::compose(
-        &vp,
-        &voice(),
-        Params {
-            air: 1.0,
-            ..Params::default()
-        },
-    )
-    .unwrap();
-    assert!(
-        f.breath[250] > f.breath[50],
-        "breathy {} vs clear {}",
-        f.breath[250],
-        f.breath[50]
     );
-    assert!(f.breath[250] > still.breath[250]);
+    assert_eq!(still.gains[top][250], still.gains[top][50]);
 }
 
 #[test]
-fn air_never_takes_breath_away() {
-    // A consonant: aperiodic everywhere, so no period to measure the band at.
-    let mut vp = take(400);
-    for i in 200..300 {
-        vp.pitch.hz[i] = None;
-        vp.pitch.aperiodicity[i] = 0.9;
+fn a_quiet_take_stirs_as_much_as_a_loud_one() {
+    // Flux has no scale of its own. Unmeasured against the take, half the sung
+    // takes never stirred at all.
+    let stirred = |loudest: f32| {
+        let mut vp = take(4 * SECOND);
+        for i in 0..4 * SECOND {
+            vp.events.flux[i] = loudest * (i % 100) as f32 / 100.0;
+        }
+        compose(&vp, direct()).gains
+    };
+    for (a, b) in stirred(0.9)
+        .iter()
+        .flatten()
+        .zip(stirred(0.01).iter().flatten())
+    {
+        assert!((a - b).abs() < 1e-4);
     }
-    vp.pitch.high_band_aperiodicity = vp.pitch.hz.iter().map(|h| h.map(|_| 0.0)).collect();
-    let still = compose(&vp, &voice()).unwrap();
-    let f = field::compose(
-        &vp,
-        &voice(),
-        Params {
-            air: 1.0,
-            ..Params::default()
-        },
-    )
-    .unwrap();
-    assert!(f.breath[250] >= still.breath[250]);
+}
+
+#[test]
+fn a_take_with_nothing_in_it_has_no_field() {
+    let score = Mapping::Field.score(&take(0), &voice(), Params::default());
+    assert!(score.field.is_none());
 }

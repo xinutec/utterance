@@ -1,0 +1,13 @@
+<form (submit)="give($event)">
+  <h2 mat-dialog-title>{{ asked.title }}</h2>
+  <mat-dialog-content>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>{{ asked.label }}</mat-label>
+      <input matInput maxlength="120" autocomplete="off" cdkFocusInitial [value]="name()" (input)="type($event)" />
+    </mat-form-field>
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button matButton type="button" mat-dialog-close>Cancel</button>
+    <button matButton="filled" type="submit" [disabled]="!name().trim()">{{ asked.action }}</button>
+  </mat-dialog-actions>
+</form>

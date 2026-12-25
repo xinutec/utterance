@@ -50,7 +50,15 @@ async fn main() -> Result<()> {
     }
 
     let bind_addr = cfg.bind_addr.clone();
-    let app = routes::router(AppState::new(cfg, store), auth);
+    let state = AppState::new(cfg, store);
+    // After an upgrade every take is analysed again when it is first asked for. Asked
+    // for here, so that nobody waits for all of them at once.
+    let stored = state.store.clone();
+    tokio::task::spawn_blocking(move || match stored.list() {
+        Ok(takes) => tracing::info!("{} takes at hand", takes.len()),
+        Err(e) => tracing::error!("the store cannot be read: {e}"),
+    });
+    let app = routes::router(state, auth);
 
     let listener = tokio::net::TcpListener::bind(&bind_addr)
         .await

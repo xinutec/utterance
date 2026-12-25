@@ -1,13 +1,14 @@
-import { DecimalPipe } from "@angular/common";
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
-import { MatCardModule } from "@angular/material/card";
 import { MatIconModule } from "@angular/material/icon";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { RouterLink } from "@angular/router";
 import { scaffoldTitle } from "@xinutec/ui-scaffold";
 
 import { Recorder } from "../../audio/recorder";
 import { RecordingsStore } from "../../recordings-store";
+import { CANNOT_RECORD, NOTHING_HEARD, microphoneTrouble } from "../../shared/microphone";
+import { Recording } from "../../shared/recording";
 import { STEPS, assess } from "./steps";
 
 /**
@@ -20,15 +21,15 @@ import { STEPS, assess } from "./steps";
   templateUrl: "./calibration.html",
   styleUrl: "./calibration.scss",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, MatButtonModule, MatCardModule, MatIconModule, MatProgressBarModule],
+  imports: [MatButtonModule, MatIconModule, MatProgressBarModule, Recording, RouterLink],
 })
-export class Calibration implements OnInit {
+export class Calibration {
   readonly store = inject(RecordingsStore);
   readonly recorder = inject(Recorder);
 
-  readonly steps = STEPS;
-  readonly captureSupported = Recorder.supported;
-  readonly captureError = signal<string | null>(null);
+  readonly canRecord = Recorder.supported;
+  readonly cannotRecord = CANNOT_RECORD;
+  readonly trouble = signal<string | null>(null);
 
   readonly index = signal(0);
   /**
@@ -38,8 +39,15 @@ export class Calibration implements OnInit {
   readonly step = computed(() => STEPS[this.index()] ?? STEPS[0]);
   readonly isLast = computed(() => this.index() === STEPS.length - 1);
 
-  /** Step ids that already have at least one take, so the list can show progress. */
-  readonly recorded = computed(() => new Set(this.store.recordings().map((r) => r.label)));
+  /** The steps, each with whether there is a take of it already. */
+  readonly steps = computed(() => {
+    const done = new Set(
+      this.store.recordings().filter((r) => r.role === "calibration").map((r) => r.label),
+    );
+    return STEPS.map((step) => ({ id: step.id, title: step.title, done: done.has(step.id) }));
+  });
+  readonly done = computed(() => this.steps()[this.index()]?.done ?? false);
+  readonly complete = computed(() => this.steps().every((step) => step.done));
 
   /**
    * The verdict on the current step's take, derived from the open take (matched
@@ -52,46 +60,41 @@ export class Calibration implements OnInit {
   });
 
   constructor() {
-    scaffoldTitle(() => "Calibrate");
-  }
-
-  ngOnInit(): void {
+    scaffoldTitle(() => "Your voice");
     this.store.refresh();
+    // However the page is left, the microphone closes with it.
+    inject(DestroyRef).onDestroy(() => {
+      void this.recorder.cancel();
+    });
   }
 
   go(index: number): void {
+    this.trouble.set(null);
     this.index.set(Math.max(0, Math.min(STEPS.length - 1, index)));
   }
 
-  async startRecording(): Promise<void> {
-    this.captureError.set(null);
+  start(): void {
+    this.trouble.set(null);
     this.store.clearError();
-    try {
-      await this.recorder.start();
-    } catch (err: unknown) {
-      this.captureError.set(
-        err instanceof DOMException && err.name === "NotAllowedError"
-          ? "microphone access was refused — allow it in the browser's site settings and try again"
-          : err instanceof Error
-            ? err.message
-            // Never `String(err)`, which reads "[object Object]".
-            : "the microphone could not be opened",
-      );
-    }
+    this.recorder.start().catch((err: unknown) => {
+      this.trouble.set(microphoneTrouble(err));
+    });
   }
 
-  async stopRecording(): Promise<void> {
+  async stop(): Promise<void> {
     const take = await this.recorder.stop();
     if (!take) {
-      this.captureError.set("nothing was captured — is the right input device selected?");
+      this.trouble.set(NOTHING_HEARD);
       return;
     }
     // Labelled with the step id, and declared calibration: these takes define
     // the speaker; everything else uploaded is material.
-    this.store.upload(take.wav, this.step().id, "calibration");
+    this.store.upload(take.wav, this.step().id, "calibration", (id) => {
+      this.store.open(id);
+    });
   }
 
-  async cancelRecording(): Promise<void> {
+  async discard(): Promise<void> {
     await this.recorder.cancel();
   }
 }

@@ -1,0 +1,23 @@
+.sheet {
+  display: grid;
+  gap: 1rem;
+  padding: 1.5rem 0.5rem 1rem;
+}
+
+.ask {
+  margin: 0;
+  font: var(--mat-sys-title-large);
+  text-align: center;
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+}
+
+.trouble {
+  margin: 0;
+  color: var(--mat-sys-error);
+}

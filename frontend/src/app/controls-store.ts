@@ -1,12 +1,12 @@
 import { Injectable, inject, signal } from "@angular/core";
 
-import type { Knob, MappingChoice } from "./models";
+import type { Knob, MappingChoice, MoodChoice } from "./models";
 import { RecordingsApi } from "./recordings-api";
 
 /**
  * What the mapping says it can be asked for, root-provided and fetched once: it
- * cannot change while the page is open. Failure is quiet — the studio still
- * works at the defaults, just without sliders.
+ * cannot change while the page is open. Failure is quiet — the studio waits for
+ * it, and says so when the piece cannot be fetched either.
  */
 @Injectable({ providedIn: "root" })
 export class ControlsStore {
@@ -14,6 +14,7 @@ export class ControlsStore {
 
   readonly knobs = signal<readonly Knob[]>([]);
   readonly mappings = signal<readonly MappingChoice[]>([]);
+  readonly moods = signal<readonly MoodChoice[]>([]);
 
   /** Guards against a second request while the first is still in flight. */
   private asked = false;
@@ -26,6 +27,7 @@ export class ControlsStore {
       next: (controls) => {
         this.knobs.set(controls.knobs);
         this.mappings.set(controls.mappings);
+        this.moods.set(controls.moods);
       },
       // Allow a later attempt: the backend may simply not have been up yet.
       error: () => {

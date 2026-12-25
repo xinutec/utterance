@@ -1,15 +1,21 @@
 //! Filesystem-backed recording store: one directory per recording, holding the
-//! audio, its voiceprint and a little metadata — documents to read, diff and copy
-//! into fixtures, which a database would hide. Deleting `data/` starts over.
+//! audio, its voiceprint, a little metadata and the settings kept for it —
+//! documents to read, diff and copy into fixtures, which a database would hide.
+//! Deleting `data/` starts over.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use utterance_analysis::voiceprint::{self, Voiceprint};
+use utterance_analysis::voiceprint::{SCHEMA_VERSION, Voiceprint};
+
+use crate::sketch::Sketch;
 
 /// What a recording is *for* — not who owns it; there is one user. The store
 /// holds other people's singing to render beside the speaker's own vowels, and
@@ -28,7 +34,7 @@ pub enum Role {
 }
 
 /// What we know about a recording without opening its voiceprint.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -54,9 +60,56 @@ pub struct RecordingMeta {
     /// Whether the take was driven into the rails — on the summary, so the take
     /// list can flag it.
     pub clipped: bool,
-    /// Whether this take defines the speaker. Defaults to material when absent.
-    #[serde(default)]
     pub role: Role,
+    /// Which analyser wrote the voiceprint beside this. Kept here so that asking
+    /// costs a small file and not a megabyte: a list of takes asks for each.
+    pub schema_version: u32,
+    /// The take at a glance, to draw in a list.
+    pub sketch: Sketch,
+}
+
+impl RecordingMeta {
+    /// What a voiceprint says about a take, with what no voiceprint knows.
+    fn of(voiceprint: &Voiceprint, told: Told) -> Self {
+        Self {
+            id: told.id,
+            label: told.label,
+            created_at_ms: told.created_at_ms,
+            role: told.role,
+            duration_s: voiceprint.source.duration_s,
+            sample_rate_hz: voiceprint.source.sample_rate_hz,
+            voiced_fraction: voiceprint.pitch.voiced_fraction(),
+            onset_count: voiceprint.events.onset_frames.len(),
+            peak: voiceprint.source.peak,
+            clipped: voiceprint.source.is_clipped(),
+            schema_version: voiceprint.schema_version,
+            sketch: Sketch::of(voiceprint),
+        }
+    }
+}
+
+/// What is known about a take that its audio does not say, and so what a
+/// re-analysis has to carry across.
+struct Told {
+    id: String,
+    label: String,
+    created_at_ms: u64,
+    role: Role,
+}
+
+/// Settings somebody liked for a take, by a name they gave them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Kept {
+    pub name: String,
+    /// A render's query string: which mappings, and where every knob stood.
+    pub settings: String,
+    /// When, in Unix milliseconds. No two of one take share it, so it also says
+    /// which.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub kept_at_ms: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -74,9 +127,12 @@ pub enum StoreError {
 }
 
 /// Reads and writes recordings under a root directory.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Store {
     root: PathBuf,
+    /// One lock per take, held while it is written. Reading needs none: a file is
+    /// replaced in one step.
+    turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl Store {
@@ -87,11 +143,31 @@ impl Store {
             path: root.clone(),
             source,
         })?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            turns: Mutex::default(),
+        })
     }
 
-    /// Store audio and its voiceprint, returning the metadata. The id comes from
-    /// the audio, so overwriting an id rewrites the same record.
+    /// Run `work` while nothing else writes to this take.
+    fn in_turn<T>(&self, id: &str, work: impl FnOnce() -> T) -> T {
+        let turn = self
+            .turns
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(id.to_string())
+            .or_default()
+            .clone();
+        let _held = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        work()
+    }
+
+    /// Store audio and its voiceprint, returning the metadata.
+    ///
+    /// The id comes from the audio, so the same audio again is the recording that
+    /// is there already. It stays as it was, except that offered as calibration it
+    /// becomes that: a file picked twice used to lose its name and, silently, the
+    /// speaker one of their vowels.
     pub fn put(
         &self,
         audio: &[u8],
@@ -101,114 +177,161 @@ impl Store {
     ) -> Result<RecordingMeta, StoreError> {
         let id = content_id(audio);
         let dir = self.dir(&id);
-        fs::create_dir_all(&dir).map_err(|source| StoreError::Io {
-            path: dir.clone(),
-            source,
-        })?;
-
-        let meta = RecordingMeta {
-            created_at_ms: now_ms(),
-            label: if label.trim().is_empty() {
-                id.clone()
-            } else {
-                label.trim().to_string()
-            },
-            id: id.clone(),
-            duration_s: voiceprint.source.duration_s,
-            sample_rate_hz: voiceprint.source.sample_rate_hz,
-            voiced_fraction: voiceprint.pitch.voiced_fraction(),
-            onset_count: voiceprint.events.onset_frames.len(),
-            peak: voiceprint.source.peak,
-            clipped: voiceprint.source.is_clipped(),
-            role,
-        };
-
-        write(&dir.join(AUDIO), audio)?;
-        write_json(&dir.join(VOICEPRINT), voiceprint)?;
-        write_json(&dir.join(META), &meta)?;
-        Ok(meta)
+        self.in_turn(&id, || {
+            fs::create_dir_all(&dir).map_err(|source| StoreError::Io {
+                path: dir.clone(),
+                source,
+            })?;
+            let held = self.told(&id);
+            if role == Role::Material
+                && held.is_some()
+                && let Ok(meta) = self.current_meta(&id)
+            {
+                return Ok(meta);
+            }
+            let label = label.trim();
+            let meta = RecordingMeta::of(
+                voiceprint,
+                Told {
+                    label: if label.is_empty() { &id } else { label }.to_string(),
+                    created_at_ms: held.map_or_else(now_ms, |h| h.created_at_ms),
+                    id: id.clone(),
+                    role,
+                },
+            );
+            write(&dir.join(AUDIO), audio)?;
+            write_json(&dir.join(VOICEPRINT), voiceprint)?;
+            write_json(&dir.join(META), &meta)?;
+            Ok(meta)
+        })
     }
 
-    /// Bring a record up to the current analyser, re-analysing if it is stale.
+    /// The metadata, if the current analyser wrote it.
+    fn current_meta(&self, id: &str) -> Result<RecordingMeta, StoreError> {
+        let meta: RecordingMeta = self.read_json(id, META)?;
+        if meta.schema_version == SCHEMA_VERSION {
+            Ok(meta)
+        } else {
+            Err(StoreError::Corrupt {
+                id: id.to_string(),
+                detail: format!("written by analyser v{}", meta.schema_version),
+            })
+        }
+    }
+
+    /// The metadata, re-analysing first where an older analyser wrote it.
     ///
     /// The audio is the source of truth, so a voiceprint is a cache that can
-    /// always be rebuilt — which is what makes bumping
-    /// [`voiceprint::SCHEMA_VERSION`] cheap. Defaulting missing fields instead
-    /// would answer questions about old takes wrongly.
-    pub fn ensure_current(&self, id: &str) -> Result<(), StoreError> {
-        let dir = self.checked_dir(id)?;
+    /// always be rebuilt — which is what makes bumping [`SCHEMA_VERSION`] cheap.
+    /// Defaulting missing fields instead would answer questions about old takes
+    /// wrongly.
+    pub fn meta(&self, id: &str) -> Result<RecordingMeta, StoreError> {
+        self.checked_dir(id)?;
+        self.current_meta(id)
+            .or_else(|_| self.in_turn(id, || self.rebuild(id)))
+    }
 
-        let current = matches!(
-            self.read_json::<Written>(id, VOICEPRINT),
-            Ok(w) if w.schema_version == voiceprint::SCHEMA_VERSION
-        );
-        if current && self.read_json::<RecordingMeta>(id, META).is_ok() {
-            return Ok(());
+    /// Analyse a take again, unless whoever had the turn before just did.
+    fn rebuild(&self, id: &str) -> Result<RecordingMeta, StoreError> {
+        if let Ok(meta) = self.current_meta(id) {
+            return Ok(meta);
         }
-
-        let audio = self.audio(id)?;
         let voiceprint =
-            utterance_analysis::analyse_wav(&audio).map_err(|e| StoreError::Corrupt {
+            utterance_analysis::analyse_wav(&self.audio(id)?).map_err(|e| StoreError::Corrupt {
                 id: id.to_string(),
                 detail: e.to_string(),
             })?;
-
-        // Label and role are not in the audio, so they are carried across, read
-        // loosely since the old metadata may be what failed to parse. Defaulting
-        // the role would demote every calibration take on the next bump.
-        let label = self.stored_label(id).unwrap_or_else(|| id.to_string());
-        let role = self.stored_role(id).unwrap_or_default();
-        tracing::info!(
-            "re-analysing {id} for schema v{}",
-            voiceprint::SCHEMA_VERSION
-        );
-
-        let meta = RecordingMeta {
-            // Preserved so a rebuild does not reshuffle the take list.
-            created_at_ms: self.stored_created_at(id).unwrap_or_else(now_ms),
-            label,
+        tracing::info!("re-analysing {id} for schema v{SCHEMA_VERSION}");
+        let told = self.told(id).unwrap_or_else(|| Told {
             id: id.to_string(),
-            duration_s: voiceprint.source.duration_s,
-            sample_rate_hz: voiceprint.source.sample_rate_hz,
-            voiced_fraction: voiceprint.pitch.voiced_fraction(),
-            onset_count: voiceprint.events.onset_frames.len(),
-            peak: voiceprint.source.peak,
-            clipped: voiceprint.source.is_clipped(),
-            role,
-        };
+            label: id.to_string(),
+            created_at_ms: now_ms(),
+            role: Role::default(),
+        });
+        let meta = RecordingMeta::of(&voiceprint, told);
+        let dir = self.dir(id);
         write_json(&dir.join(VOICEPRINT), &voiceprint)?;
-        write_json(&dir.join(META), &meta)?;
-        Ok(())
-    }
-
-    /// Say what an already-stored take is for. A take that came in as a file,
-    /// or before roles existed, has no other way to become a calibration one.
-    /// Only metadata changes, so no measurement can be invalidated.
-    pub fn put_role(&self, id: &str, role: Role) -> Result<RecordingMeta, StoreError> {
-        let dir = self.checked_dir(id)?;
-        let mut meta = self.meta(id)?;
-        meta.role = role;
         write_json(&dir.join(META), &meta)?;
         Ok(meta)
     }
 
-    /// A single field from the stored metadata, whatever else is wrong with it.
-    fn stored_field(&self, id: &str, key: &str) -> Option<serde_json::Value> {
+    /// What was known about a take, read loosely: the stored metadata may be from
+    /// another version, and defaulting the role would demote every calibration take
+    /// on the next schema bump.
+    fn told(&self, id: &str) -> Option<Told> {
         let bytes = fs::read(self.dir(id).join(META)).ok()?;
-        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        value.get(key).cloned()
+        let held: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        Some(Told {
+            id: id.to_string(),
+            label: held["label"].as_str().unwrap_or(id).to_string(),
+            created_at_ms: held["createdAtMs"].as_u64().unwrap_or_else(now_ms),
+            role: Role::deserialize(&held["role"]).unwrap_or_else(|e| {
+                tracing::warn!("{id} was for something unknown, and is material now: {e}");
+                Role::default()
+            }),
+        })
     }
 
-    fn stored_label(&self, id: &str) -> Option<String> {
-        self.stored_field(id, "label")?.as_str().map(str::to_string)
+    /// Rename a take, or say what it is for: a take that came in as a file has no
+    /// other way to become a calibration one. Only metadata changes, so no
+    /// measurement can be invalidated.
+    pub fn amend(
+        &self,
+        id: &str,
+        label: Option<&str>,
+        role: Option<Role>,
+    ) -> Result<RecordingMeta, StoreError> {
+        self.meta(id)?;
+        self.in_turn(id, || {
+            let mut meta = self.current_meta(id)?;
+            if let Some(label) = label.map(str::trim).filter(|l| !l.is_empty()) {
+                meta.label = label.to_string();
+            }
+            meta.role = role.unwrap_or(meta.role);
+            write_json(&self.dir(id).join(META), &meta)?;
+            Ok(meta)
+        })
     }
 
-    fn stored_created_at(&self, id: &str) -> Option<u64> {
-        self.stored_field(id, "createdAtMs")?.as_u64()
+    /// The settings kept for a take, newest first.
+    pub fn kept(&self, id: &str) -> Result<Vec<Kept>, StoreError> {
+        let path = self.checked_dir(id)?.join(KEPT);
+        if path.exists() {
+            self.read_json(id, KEPT)
+        } else {
+            Ok(Vec::new())
+        }
     }
 
-    fn stored_role(&self, id: &str) -> Option<Role> {
-        serde_json::from_value(self.stored_field(id, "role")?).ok()
+    /// Keep settings for a take under a name, in place of what had that name.
+    pub fn keep(&self, id: &str, name: &str, settings: &str) -> Result<Vec<Kept>, StoreError> {
+        self.checked_dir(id)?;
+        self.in_turn(id, || {
+            let mut kept = self.kept(id)?;
+            kept.retain(|k| k.name != name);
+            let latest = kept.first().map_or(0, |k| k.kept_at_ms);
+            kept.insert(
+                0,
+                Kept {
+                    name: name.to_string(),
+                    settings: settings.to_string(),
+                    kept_at_ms: now_ms().max(latest + 1),
+                },
+            );
+            write_json(&self.dir(id).join(KEPT), &kept)?;
+            Ok(kept)
+        })
+    }
+
+    /// Let go of settings kept for a take, by when they were kept.
+    pub fn unkeep(&self, id: &str, kept_at_ms: u64) -> Result<Vec<Kept>, StoreError> {
+        self.checked_dir(id)?;
+        self.in_turn(id, || {
+            let mut kept = self.kept(id)?;
+            kept.retain(|k| k.kept_at_ms != kept_at_ms);
+            write_json(&self.dir(id).join(KEPT), &kept)?;
+            Ok(kept)
+        })
     }
 
     /// Every stored recording, newest first. An unreadable directory is skipped,
@@ -227,14 +350,13 @@ impl Store {
 
         let mut out: Vec<RecordingMeta> = entries
             .filter_map(Result::ok)
-            .filter_map(|e| {
-                let id = e.file_name().to_string_lossy().into_owned();
-                match self.meta(&id) {
-                    Ok(m) => Some(m),
-                    Err(err) => {
-                        tracing::warn!("skipping unreadable recording {id}: {err}");
-                        None
-                    }
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| is_valid_id(name))
+            .filter_map(|id| match self.meta(&id) {
+                Ok(m) => Some(m),
+                Err(err) => {
+                    tracing::warn!("skipping unreadable recording {id}: {err}");
+                    None
                 }
             })
             .collect();
@@ -246,13 +368,8 @@ impl Store {
         Ok(out)
     }
 
-    pub fn meta(&self, id: &str) -> Result<RecordingMeta, StoreError> {
-        self.ensure_current(id)?;
-        self.read_json(id, META)
-    }
-
     pub fn voiceprint(&self, id: &str) -> Result<Voiceprint, StoreError> {
-        self.ensure_current(id)?;
+        self.meta(id)?;
         self.read_json(id, VOICEPRINT)
     }
 
@@ -266,7 +383,9 @@ impl Store {
 
     pub fn delete(&self, id: &str) -> Result<(), StoreError> {
         let dir = self.checked_dir(id)?;
-        fs::remove_dir_all(&dir).map_err(|source| StoreError::Io { path: dir, source })
+        self.in_turn(id, || {
+            fs::remove_dir_all(&dir).map_err(|source| StoreError::Io { path: dir, source })
+        })
     }
 
     fn dir(&self, id: &str) -> PathBuf {
@@ -306,18 +425,10 @@ impl Store {
     }
 }
 
-/// Just enough of a stored voiceprint to know which analyser wrote it. Every
-/// read checks this first, so serde skips the per-frame values rather than
-/// building them.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Written {
-    schema_version: u32,
-}
-
 const AUDIO: &str = "audio.wav";
 const VOICEPRINT: &str = "voiceprint.json";
 const META: &str = "meta.json";
+const KEPT: &str = "kept.json";
 
 /// Length of the hex id: 64 bits, so a collision is far less likely than losing
 /// the disk.
@@ -349,6 +460,9 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+/// Writes so far, to tell their temporary files apart.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
 /// Replace `path` in one step, or leave it as it was.
 ///
 /// `fs::write` truncates and then writes, so a reader mid-write sees a corrupt
@@ -356,16 +470,22 @@ fn now_ms() -> u64 {
 /// old file or the whole new one. The temp is a sibling because `rename` across
 /// filesystems fails, and the recordings live on a volume mount.
 ///
-/// ⚠ Atomic per file, not exclusive between writers: two processes editing the
-/// same take can lose one update. Different takes never collide, which is what
-/// makes a rolling deployment safe.
+/// ⚠ Atomic per file, not exclusive between processes: two of them editing the
+/// same take can lose one update, never tear a file. Within this one,
+/// [`Store::in_turn`] keeps writers apart.
 fn write(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     let io = |path: &Path| {
         let path = path.to_path_buf();
         move |source| StoreError::Io { path, source }
     };
+    // Its own name for every write: two writers sharing one took the file from
+    // under each other, and a fifth of all reads failed after a schema bump.
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
+    name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
+    ));
     let tmp = path.with_file_name(name);
 
     fs::write(&tmp, bytes).map_err(io(&tmp))?;

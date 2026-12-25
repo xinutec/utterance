@@ -1,0 +1,22 @@
+[package]
+name = "utterance-hearing"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# See the workspace root: enabled only for TS type generation.
+ts = ["dep:ts-rs"]
+
+[dependencies]
+# Audio in, and nothing else: no dependency on the other layers, so what it says
+# about a render cannot be coloured by knowing what the render was meant to be.
+rustfft = "6.4.1"
+serde = { version = "1", features = ["derive"] }
+ts-rs = { version = "12", features = ["serde-compat"], optional = true }
+
+[lints]
+workspace = true
+
+# See utterance-analysis for why this lives here rather than in a root-level list.
+[package.metadata.dev-lint]
+totality = true

@@ -1,0 +1,46 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  // A theatre is dark whatever is outside it. Said again, or the text would keep the
+  // page's colour.
+  color-scheme: dark;
+  color: var(--mat-sys-on-surface);
+  background: rgb(23 16 48); // dev-lint: allow-hardcoded-color the stage has its own light, in both themes
+}
+
+.stage {
+  flex: 1;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  padding: 0 0.5rem 0.5rem;
+}
+
+// On a phone held sideways every line counts: the buttons go either side of the row
+// they would otherwise be under.
+@media (max-height: 30rem) {
+  .stage {
+    --row-margin: 0 4rem 0.5rem 9.5rem;
+  }
+
+  .foot {
+    position: absolute;
+    inset: auto 0 0;
+    padding-bottom: 0.125rem;
+    pointer-events: none;
+
+    button {
+      pointer-events: auto;
+    }
+  }
+}
+
+.clock {
+  flex: 1;
+  font: var(--mat-sys-title-small);
+  // After the shorthand, which resets it. The digits must not dance.
+  font-variant-numeric: tabular-nums;
+}

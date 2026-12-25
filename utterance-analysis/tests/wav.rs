@@ -133,3 +133,19 @@ fn rejects_an_empty_recording() {
         Err(AnalysisError::Empty)
     ));
 }
+
+#[test]
+fn a_header_with_an_impossible_rate_is_refused() {
+    // Believed, a second of audio said to run at one sample a second is half a day
+    // long, and analysis would first fill the memory with it.
+    for rate in [1, 3_999, 400_000, 100_000_000] {
+        let refused = decode(&wav_bytes(&[0.1; 800], rate));
+        assert!(
+            matches!(refused, Err(AnalysisError::Decode(_))),
+            "{rate} Hz"
+        );
+    }
+    for rate in [8_000, 44_100, 192_000] {
+        assert!(decode(&wav_bytes(&[0.1; 800], rate)).is_ok(), "{rate} Hz");
+    }
+}

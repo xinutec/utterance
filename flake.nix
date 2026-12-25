@@ -8,8 +8,10 @@
   description = "utterance — derive music from the structure of a voice";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # The dependencies, compiled once per Cargo.lock.
+  inputs.crane.url = "github:ipetkov/crane";
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, crane }:
     let
       systems = [ "aarch64-darwin" "x86_64-linux" ];
       forAll = f: nixpkgs.lib.genAttrs systems (s: f nixpkgs.legacyPackages.${s});
@@ -36,34 +38,42 @@
           ./.github
           ./Dockerfile
           ./utterance-analysis
+          ./utterance-hearing
           ./utterance-mapping
           ./utterance-realisation
         ];
       };
     in {
-      packages = forAll (pkgs: {
-        default = pkgs.rustPlatform.buildRustPackage {
-          pname = "utterance";
-          version = "0.1.0";
-          inherit src;
-
-          # Resolved from the committed lockfile, so a build gets the dependency
-          # versions the dev shell gets rather than whatever is newest — the
-          # same reason the lockfile is committed at all.
-          cargoLock.lockFile = ./Cargo.lock;
-
-          # **The build runs the tests**, which is most of why this exists. A
-          # nix build compiles and runs entirely inside /nix/store, so it needs
-          # nothing from the shared cargo target directory: a way to build, run
-          # *and* check the code from the committed tree alone.
-          doCheck = true;
-
-          meta = {
-            description = "Derive music from the structure of a voice";
-            mainProgram = "utterance";
+      packages = forAll (pkgs:
+        let
+          craneLib = crane.mkLib pkgs;
+          common = {
+            pname = "utterance";
+            version = "0.1.0";
+            inherit src;
+            strictDeps = true;
+            cargoExtraArgs = "--locked --workspace";
           };
-        };
-      });
+          # Only the manifests and Cargo.lock reach this (crane stubs the sources), so
+          # a change to the code compiles this repository's crates and no others. Built,
+          # not also `cargo check`ed: nothing here reads a check's output.
+          dependencies = craneLib.buildDepsOnly (common // { cargoCheckCommand = "true"; });
+        in {
+          default = craneLib.buildPackage (common // {
+            cargoArtifacts = dependencies;
+
+            # **The build runs the tests**, which is most of why this exists. A
+            # nix build compiles and runs entirely inside /nix/store, so it needs
+            # nothing from the shared cargo target directory: a way to build, run
+            # *and* check the code from the committed tree alone.
+            doCheck = true;
+
+            meta = {
+              description = "Derive music from the structure of a voice";
+              mainProgram = "utterance";
+            };
+          });
+        });
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {

@@ -5,6 +5,7 @@
 
 use crate::frame::{self, PITCH_WINDOW};
 use crate::resample::ANALYSIS_RATE;
+use crate::sums::distance;
 
 /// Lowest tracked f0. Below a typical bass speaking range; going lower costs a
 /// longer window, which smears the fast contour movements we care about.
@@ -87,11 +88,9 @@ fn estimate(window: &[f32], tau_min: usize, tau_max: usize) -> F0Frame {
 
 /// YIN step 1: the squared-difference function d(tau).
 fn difference(x: &[f32], tau_max: usize) -> Vec<f32> {
-    // O(W·tau_max), about 180k operations per frame.
-    let n = x.len() - tau_max;
-    (0..tau_max)
-        .map(|tau| (0..n).map(|j| (x[j] - x[j + tau]).powi(2)).sum())
-        .collect()
+    // About 180k operations per frame.
+    let still = &x[..x.len() - tau_max];
+    (0..tau_max).map(|tau| distance(still, &x[tau..])).collect()
 }
 
 /// YIN step 2: the cumulative mean normalised difference d'(tau), which makes

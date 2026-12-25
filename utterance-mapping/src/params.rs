@@ -2,13 +2,27 @@
 //! swept by ear instead of edited and rebuilt.
 //!
 //! They live in mapping, never analysis: a knob in analysis would invalidate
-//! every stored voiceprint each time it moved. A knob's default reproduces the
-//! behaviour from before it existed, so renders stay comparable.
+//! every stored voiceprint each time it moved. A default is what somebody hears
+//! before touching anything, so it is a setting that sounds well.
 
 use serde::{Deserialize, Serialize};
 
-use crate::mapping::{CONTINUOUS, Mapping};
-use crate::tuning::{Degree, Tuning};
+use crate::mapping::{CONTINUOUS, EVERY, Mapping, STRUCK};
+use crate::tuning::{Degree, cents_to_ratio};
+
+/// What a knob changes in what is heard, for a page to sort them by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum Group {
+    /// Which notes sound together.
+    Harmony,
+    /// How they change.
+    Movement,
+    /// What they are made of, and where.
+    Tone,
+}
 
 /// One knob, described well enough that a UI can offer it without being told.
 ///
@@ -23,22 +37,26 @@ pub struct Knob {
     pub name: KnobName,
     /// What to call it in front of a person.
     pub label: &'static str,
+    /// What the lowest and the highest setting sound like, in a word each.
+    pub ends: [&'static str; 2],
     pub min: f32,
     pub max: f32,
     /// Smallest move worth offering. 1.0 where the value counts things.
     pub step: f32,
+    /// What its numbers are of, or nothing where they only count. A `%` is of the
+    /// value itself: 0.4 reads as 40%.
+    pub unit: &'static str,
     pub default: f32,
-    /// What moving it does, and what each end sounds like.
+    /// What moving it does.
     pub about: &'static str,
-    /// Mappings this knob reaches; empty means all. A slider shown beside a
-    /// mapping that ignores it moves and changes nothing, so the knob says, and
-    /// `tests/api.rs` checks the claim.
+    pub group: Group,
+    /// Mappings this knob reaches. A slider shown beside a mapping that ignores it
+    /// moves and changes nothing, so the knob says, and `tests/sound.rs` listens.
     pub mappings: &'static [Mapping],
     /// Whether to offer this one before anybody asks for it.
     ///
     /// Primary knobs decide what kind of piece this is; the rest adjust a piece
-    /// you have. Not a ranking by audible authority: `bind` is primary because
-    /// the project argues about it, `spacing` for how much it changes.
+    /// you have.
     pub primary: bool,
 }
 
@@ -48,9 +66,9 @@ impl Knob {
         value.clamp(self.min, self.max)
     }
 
-    /// Whether this knob does anything to the given mapping (empty means all).
+    /// Whether this knob does anything to the given mapping.
     pub fn reaches(&self, mapping: Mapping) -> bool {
-        self.mappings.is_empty() || self.mappings.contains(&mapping)
+        self.mappings.contains(&mapping)
     }
 }
 
@@ -91,11 +109,12 @@ macro_rules! knobs {
         $(#[$field_doc:meta])*
         $variant:ident $name:ident: $ty:ty = {
             label: $label:expr,
-            min: $min:expr,
-            max: $max:expr,
-            step: $step:expr,
+            ends: $ends:expr,
+            range: ($min:expr, $max:expr, $step:expr),
+            unit: $unit:expr,
             default: $default:expr,
             about: $about:expr,
+            group: $group:expr,
             mappings: $mappings:expr,
             primary: $primary:expr,
         }
@@ -137,11 +156,14 @@ macro_rules! knobs {
             pub const $variant: Knob = Knob {
                 name: KnobName::$variant,
                 label: $label,
+                ends: $ends,
                 min: $min,
                 max: $max,
                 step: $step,
+                unit: $unit,
                 default: $default,
                 about: $about,
+                group: $group,
                 mappings: $mappings,
                 primary: $primary,
             };
@@ -216,188 +238,251 @@ macro_rules! knobs {
 }
 
 knobs! {
-    /// How far the speaker's own scale is used, 0..1 — the convention-to-speaker
-    /// axis. At 1 the degrees are where the spectrum puts them, at 0 they snap to
-    /// equal temperament, between they interpolate in cents. A knob because
-    /// where on this axis the music is can only be settled by listening.
+    /// How far the speaker's own scale is used, 0..1: the axis from convention to
+    /// speaker that the project is about. Between the ends each note is
+    /// interpolated in cents.
     BIND bind: f32 = {
-        label: "Bind to the voice",
-        min: 0.0,
-        max: 1.0,
-        step: 0.05,
+        label: "Tuning",
+        ends: ["Piano", "Voice"],
+        range: (0.0, 1.0, 0.05),
+        unit: "%",
         default: 1.0,
-        about: "At 1 the notes are exactly where this voice's spectrum puts them. \
-                At 0 they snap to the twelve everyone else uses.",
-        mappings: &[],
+        about: "Where the notes sit: on the piano's twelve, or exactly where the sound \
+                of this voice puts them.",
+        group: Group::Harmony,
+        mappings: EVERY,
         primary: true,
     }
 
-    /// How deep a dip in the roughness curve must be to count as a note: high
-    /// gives a few very stable intervals, low a dense microtonal set.
-    DENSITY density: f32 = {
-        label: "Scale density",
-        min: 0.0005,
-        max: 0.5,
-        step: 0.002,
-        default: crate::tuning::MIN_DEPTH,
-        about: "How firm a note has to be to count. Low gives a crowded microtonal \
-                set, high gives a handful of very stable intervals.",
-        mappings: &[],
+    /// How many different notes there are: of the scale in the field and the notes,
+    /// of each chord in the lattice.
+    NOTES notes: usize = {
+        label: "Notes",
+        ends: ["Few", "Many"],
+        range: (3.0, 12.0, 1.0),
+        unit: "",
+        default: 7.0,
+        about: "How many different notes there are to play with. A few of the firmest \
+                sound open and plain; all of them, rich and close.",
+        group: Group::Harmony,
+        mappings: EVERY,
         primary: true,
     }
 
     /// How many voices sound at once in the continuous mappings.
     VOICES voices: usize = {
         label: "Voices",
-        min: 1.0,
-        max: 12.0,
-        step: 1.0,
+        ends: ["One", "Twelve"],
+        range: (1.0, 12.0, 1.0),
+        unit: "",
         default: crate::field::VOICES as f32,
-        about: "How many tones sound at once.",
+        about: "How many tones sound at once. The higher ones join in as the voice \
+                gets louder.",
+        group: Group::Harmony,
         mappings: CONTINUOUS,
         primary: true,
     }
 
-    /// How far apart the voices of the continuous mappings sit.
-    SPACING spacing: usize = {
-        label: "Spacing",
-        min: 1.0,
-        max: 6.0,
-        step: 1.0,
+    /// Octaves from the lowest voice to the highest, however many there are
+    /// between.
+    SPREAD spread: f32 = {
+        label: "Spread",
+        ends: ["Close", "Wide"],
+        range: (0.5, 4.0, 0.25),
+        unit: "octaves",
         default: 2.0,
-        about: "How far apart the voices sit. Scale degrees between one and the \
-                next in the field mapping, least air between them in the Tonnetz. \
-                1 is a cluster, higher is an open chord.",
+        about: "How far apart the lowest and the highest tone are, in octaves.",
+        group: Group::Harmony,
         mappings: CONTINUOUS,
         primary: true,
     }
 
-    /// Octaves the whole field transposes across the speaker's pitch range. Near
-    /// 1 it reads as a parallel melody — the naive mapping this project avoids —
-    /// so the default sits low.
+    /// How far the third formant reaches the chord. It separates mouth shapes the
+    /// vowel chart cannot, rounded from spread, and moves while the vowel holds.
+    VOICING voicing: f32 = {
+        label: "Lips",
+        ends: ["Unheard", "Heard"],
+        range: (0.0, 1.0, 0.05),
+        unit: "%",
+        default: 0.5,
+        about: "How much rounded or spread lips show in the chord. They pull its top \
+                away or in, or shift the weight between its top and its bottom.",
+        group: Group::Harmony,
+        mappings: CONTINUOUS,
+        primary: false,
+    }
+
+    /// Speed against the take's own. Speech changes its vowel several times a
+    /// second, which is too fast for a chord; slowed down, the same changes are a
+    /// harmony.
+    PACE pace: f32 = {
+        label: "Pace",
+        ends: ["Slow", "Fast"],
+        range: (0.2, 2.0, 0.05),
+        unit: "×",
+        default: 1.0,
+        about: "How fast it goes by, against the voice. Slowed down, speech turns into \
+                long chords.",
+        group: Group::Movement,
+        mappings: EVERY,
+        primary: true,
+    }
+
+    /// Seconds every stream is averaged over beyond its own timescale, and so
+    /// which of the voice's rhythms are left to hear.
+    SMOOTH smooth: f32 = {
+        label: "Smoothness",
+        ends: ["Syllables", "Phrases"],
+        range: (0.0, 2.0, 0.05),
+        unit: "s",
+        default: 0.15,
+        about: "How much of the voice's quick movement is smoothed over. At one end \
+                every syllable shows, at the other only whole phrases do.",
+        group: Group::Movement,
+        mappings: CONTINUOUS,
+        primary: true,
+    }
+
+    /// How far the vowel moves the music: octaves the field's root travels, cells
+    /// of lattice crossed, octaves the struck notes reach over.
+    REACH reach: f32 = {
+        label: "Follow the vowels",
+        ends: ["Still", "Far"],
+        range: (0.0, 3.0, 0.05),
+        unit: "×",
+        default: 1.0,
+        about: "How far the music travels when the vowel changes.",
+        group: Group::Movement,
+        mappings: EVERY,
+        primary: false,
+    }
+
+    /// Octaves the music transposes for an octave of the speaker's pitch. Near 1 it
+    /// reads as a parallel melody, the naive mapping this project avoids, so the
+    /// default sits low.
     DRIFT drift: f32 = {
         label: "Follow the pitch",
-        min: 0.0,
-        max: 2.0,
-        step: 0.05,
+        ends: ["Still", "Closely"],
+        range: (0.0, 2.0, 0.05),
+        unit: "×",
         default: 0.25,
-        about: "How far the music transposes with the speaker's pitch. At 0 it sits \
-                still; near 1 it reads as a parallel melody.",
-        mappings: CONTINUOUS,
+        about: "How far the music rises and falls when the voice does, over a phrase.",
+        group: Group::Movement,
+        mappings: EVERY,
         primary: false,
     }
 
-    /// How far the vowel moves the harmony: octaves the root travels in the
-    /// field, cells crossed in the Tonnetz. One quantity on two geometries.
-    REACH reach: f32 = {
-        label: "Follow the vowel",
-        min: 0.0,
-        max: 3.0,
-        step: 0.05,
-        default: 1.0,
-        about: "How far the vowel moves the harmony: octaves the root travels in \
-                the field mapping, cells of lattice crossed in the Tonnetz. This is \
-                the articulation showing up as harmony.",
-        mappings: CONTINUOUS,
-        primary: false,
-    }
-
-    /// How far past a boundary the mouth must go before the harmony follows —
-    /// whether a chord rings long enough for its tuning to be heard.
+    /// How far past a boundary the mouth must go before the harmony follows.
     HOLD hold: f32 = {
-        label: "Hold the harmony",
-        min: 0.0,
-        max: 1.0,
-        step: 0.05,
+        label: "Patience",
+        ends: ["Restless", "Patient"],
+        range: (0.0, 1.0, 0.05),
+        unit: "%",
         default: 0.35,
-        about: "How far the mouth must move past a boundary before the chord \
-                changes. At 0 the harmony follows every wobble; higher makes it \
-                commit, so a chord rings long enough to hear what it is tuned to.",
-        mappings: &[Mapping::Tonnetz],
+        about: "How far the mouth must move before the notes follow. A patient chord \
+                rings long enough to hear how it is tuned.",
+        group: Group::Movement,
+        mappings: EVERY,
+        primary: false,
+    }
+
+    /// Seconds the mouth must stay away before the harmony follows. [`Self::hold`]
+    /// asks how far and this how long, so a mouth that crosses a line and comes
+    /// straight back leaves the chord alone.
+    SETTLE settle: f32 = {
+        label: "Settling",
+        ends: ["At once", "Later"],
+        range: (0.0, 0.5, 0.01),
+        unit: "s",
+        default: 0.1,
+        about: "How long the mouth must stay somewhere new before the notes follow, \
+                in seconds of the voice.",
+        group: Group::Movement,
+        mappings: EVERY,
+        primary: false,
+    }
+
+    /// How much spectral change stirs the texture: rhythm without cutting anything
+    /// into notes.
+    ARTICULATION articulation: f32 = {
+        label: "Stir",
+        ends: ["Calm", "Lively"],
+        range: (0.0, 1.5, 0.05),
+        unit: "×",
+        default: 0.5,
+        about: "How much a busy mouth brings out the higher tones.",
+        group: Group::Movement,
+        mappings: CONTINUOUS,
+        primary: false,
+    }
+
+    /// Seconds a struck note takes to die away.
+    RING ring: f32 = {
+        label: "Ring",
+        ends: ["Short", "Long"],
+        range: (0.2, 8.0, 0.1),
+        unit: "s",
+        default: 2.5,
+        about: "How long a struck note rings, in seconds.",
+        group: Group::Movement,
+        mappings: STRUCK,
         primary: true,
     }
 
-    /// How long the mouth must stay away before the harmony follows, in seconds.
-    /// [`Self::hold`] asks how far; this asks how long, so a mouth that crosses
-    /// a line and comes straight back leaves the chord alone. Seconds, not
-    /// frames, so the meaning does not move with the hop size.
-    SETTLE settle: f32 = {
-        label: "Settle",
-        min: 0.0,
-        max: 0.5,
-        step: 0.01,
+    /// Where the tone sits among the speaker's own vowels, dark to bright, on top
+    /// of what the voice does itself.
+    TONE tone: f32 = {
+        label: "Brightness",
+        ends: ["Dark", "Bright"],
+        range: (-1.0, 1.0, 0.05),
+        unit: "%",
         default: 0.0,
-        about: "How long the mouth must stay in its new place before the chord \
-                follows, in seconds. At 0 it follows the moment it is allowed to; \
-                higher ignores a mouth that crosses a boundary and comes straight \
-                back.",
-        mappings: &[Mapping::Tonnetz],
-        primary: false,
-    }
-
-    /// How far the third formant opens or clusters the chord. F3 separates mouth
-    /// shapes the vowel chart cannot — rounded from spread — and moves while F1
-    /// and F2 hold still. At 0 the voices stack evenly.
-    VOICING voicing: f32 = {
-        label: "Voicing",
-        min: 0.0,
-        max: 1.0,
-        step: 0.05,
-        default: 0.5,
-        about: "How much the shape of the mouth shows up in the chord. Lip rounding \
-                and tongue position move the third formant while leaving the vowel \
-                where it is: that opens or clusters the stack in the field mapping, \
-                and tips the weight between the chord's top and bottom in the \
-                Tonnetz.",
-        mappings: CONTINUOUS,
-        primary: false,
-    }
-
-    /// How much the rate of spectral change stirs the texture: rhythm without
-    /// cutting anything into notes. Flux says *the sound is changing now*, which
-    /// makes it a poor onset detector and a good continuous stream.
-    ARTICULATION articulation: f32 = {
-        label: "Articulation",
-        min: 0.0,
-        max: 1.5,
-        step: 0.05,
-        default: 0.4,
-        about: "How much a moving mouth stirs the texture. A held vowel settles, a \
-                busy passage opens the upper voices — rhythm from how fast the \
-                spectrum is changing, without cutting anything into notes.",
-        mappings: CONTINUOUS,
-        primary: false,
+        about: "Darker or brighter, between the darkest and the brightest vowel of this \
+                voice. In the middle it follows the voice.",
+        group: Group::Tone,
+        mappings: EVERY,
+        primary: true,
     }
 
     /// How much the high band's noise breathes through the vowels. The whole
-    /// voice's aperiodicity is near zero in a vowel, so without this the field
-    /// breathes only in the consonants. At 0, as it did before the band was
-    /// measured.
+    /// voice's aperiodicity is near zero in a vowel, so without this only the
+    /// consonants breathe.
     AIR air: f32 = {
-        label: "Air",
-        min: 0.0,
-        max: 1.0,
-        step: 0.05,
+        label: "Breath",
+        ends: ["Clear", "Breathy"],
+        range: (0.0, 1.0, 0.05),
+        unit: "%",
         default: 0.0,
-        about: "How much a breathy voice breathes through the tones. Breath shows \
-                as noise above the harmonics while the pitch stays clear; at 0 the \
-                field breathes only in the consonants.",
+        about: "How much of the breath in the voice goes into the tones.",
+        group: Group::Tone,
         mappings: CONTINUOUS,
+        primary: true,
+    }
+
+    /// How loud the consonants are against the tones. At 0 they are silent.
+    CONSONANTS consonants: f32 = {
+        label: "Consonants",
+        ends: ["None", "Loud"],
+        range: (0.0, 2.0, 0.05),
+        unit: "×",
+        default: 1.0,
+        about: "How loud the hiss of the consonants is.",
+        group: Group::Tone,
+        mappings: EVERY,
         primary: false,
     }
 
-    /// How loud the consonants are against the pitched material. At 0 they are
-    /// silent.
-    CONSONANTS consonants: f32 = {
-        label: "Consonants",
-        min: 0.0,
-        max: 2.0,
-        step: 0.05,
-        default: 1.0,
-        about: "How loud the unpitched material is against the tones. At 0 they are \
-                silent.",
-        mappings: &[],
-        primary: false,
+    /// The room it sounds in: how much it rings, and how far apart the voices sit.
+    SPACE space: f32 = {
+        label: "Space",
+        ends: ["Close", "Hall"],
+        range: (0.0, 1.0, 0.05),
+        unit: "%",
+        default: 0.35,
+        about: "Where it sounds: right beside you, or all around in a hall.",
+        group: Group::Tone,
+        mappings: EVERY,
+        primary: true,
     }
 }
 
@@ -407,11 +492,11 @@ const SEMITONE_CENTS: f32 = 100.0;
 /// Pull one pitch toward the nearest equal-tempered one by `1 - bind`,
 /// interpolating in cents, where the perceptual midpoint is.
 ///
-/// Separate from [`bind_toward_equal`] because the Tonnetz binds each sounding
-/// pitch rather than its axes: a lattice point is `x·a + y·b`, so binding the
-/// axes would move far-out chords by more than a quarter tone and eventually
-/// into different notes — a structural change wearing a tuning knob's name.
-pub fn bind_cents_toward_equal(cents: f32, bind: f32) -> f32 {
+/// The Tonnetz binds each sounding pitch rather than its axes: a lattice point is
+/// `x·a + y·b`, so binding the axes would move far-out chords by more than a
+/// quarter tone and eventually into different notes — a structural change wearing
+/// a tuning knob's name.
+pub fn bind_cents(cents: f32, bind: f32) -> f32 {
     if bind >= 1.0 {
         return cents;
     }
@@ -419,33 +504,22 @@ pub fn bind_cents_toward_equal(cents: f32, bind: f32) -> f32 {
     tempered + (cents - tempered) * bind.clamp(0.0, 1.0)
 }
 
-/// Pull a tuning toward equal temperament by `1 - bind`. At 0 neighbouring
-/// degrees can snap to one note, so the scale may shrink — which is what
-/// conventional tuning does to a spectrum that did not ask for it.
-pub fn bind_toward_equal(tuning: &Tuning, bind: f32) -> Tuning {
-    if bind >= 1.0 {
-        return tuning.clone();
-    }
-
-    let mut degrees: Vec<Degree> = tuning
-        .degrees
+/// Pull a scale toward equal temperament by `1 - bind`. At 0 neighbouring notes
+/// can land on one, so the scale may shrink — which is what conventional tuning
+/// does to a spectrum that did not ask for it.
+pub fn bind_scale(scale: &[Degree], bind: f32) -> Vec<Degree> {
+    let mut bound: Vec<Degree> = scale
         .iter()
         .map(|d| {
-            let cents = bind_cents_toward_equal(d.cents, bind);
+            let cents = bind_cents(d.cents, bind);
             Degree {
                 cents,
-                ratio: crate::tuning::cents_to_ratio(cents),
+                ratio: cents_to_ratio(cents),
                 ..*d
             }
         })
         .collect();
-
-    // Degrees that snapped to one note are one note: keeping both would double
-    // a voice in the field.
-    degrees.dedup_by(|a, b| (a.cents - b.cents).abs() < 1.0);
-
-    Tuning {
-        degrees,
-        curve: tuning.curve.clone(),
-    }
+    // Two that landed on one note are one note, or a voice would double another.
+    bound.dedup_by(|a, b| (a.cents - b.cents).abs() < 1.0);
+    bound
 }

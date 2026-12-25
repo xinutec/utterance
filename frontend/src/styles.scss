@@ -9,11 +9,20 @@ html {
   @include mat.theme(
     (
       color: (
-        primary: mat.$azure-palette,
+        primary: mat.$violet-palette,
         tertiary: mat.$orange-palette,
       ),
       typography: Roboto,
       density: 0,
+    )
+  );
+}
+
+// The dialog a theatre opens in: its pane is Material's, outside any component here.
+.theatre {
+  @include mat.dialog-overrides(
+    (
+      container-shape: 0,
     )
   );
 }
@@ -31,24 +40,6 @@ body {
   background: var(--mat-sys-surface);
   color: var(--mat-sys-on-surface);
   font-family: Roboto, system-ui, sans-serif;
-}
-
-// The body of an `<app-help>` bubble. Global because a menu panel renders into
-// the CDK overlay, outside the component that opened it.
-.help-panel .help-body {
-  padding: 0.5rem 1rem 0.75rem;
-  max-width: 22rem;
-  font: var(--mat-sys-body-medium);
-  color: var(--mat-sys-on-surface-variant);
-  white-space: normal;
-
-  p {
-    margin: 0 0 0.5rem;
-
-    &:last-child {
-      margin-bottom: 0;
-    }
-  }
 }
 
 /* An icon has exactly one correct size, so it must never absorb flex shrink.

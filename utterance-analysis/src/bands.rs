@@ -11,9 +11,11 @@
 
 use rustfft::FftPlanner;
 use rustfft::num_complex::Complex32;
+use rustfft::num_traits::Zero;
 
 use crate::frame::{self, PITCH_WINDOW};
 use crate::resample::ANALYSIS_RATE;
+use crate::sums::dot;
 
 /// Where the fundamental and the first harmonics live: the band YIN's figure is
 /// already dominated by.
@@ -27,11 +29,17 @@ pub const HIGH_HZ: (f32, f32) = (2000.0, 6000.0);
 /// whole take after every onset.
 const SKIRT_HZ: f32 = 100.0;
 
+/// Samples a band is taken out of at once, eight seconds of them, and how many at
+/// either end are there for the filter alone: half a second, well after the last of its
+/// answer to a click.
+const BLOCK: usize = 1 << 17;
+const MARGIN: usize = 8_000;
+
 /// Aperiodicity of the low band per frame, 0 (periodic) to 1, on voiced frames
 /// only — a period is needed to measure against. Read as a waveform.
 // dev-lint: allow-test-only the reference the high band is checked against
 pub fn low(samples: &[f32], pitch_hz: &[Option<f32>]) -> Vec<Option<f32>> {
-    let x: Vec<f32> = analytic(samples, LOW_HZ).iter().map(|z| z.re).collect();
+    let x = analytic(samples, LOW_HZ, |z| z.re);
     per_frame(&x, pitch_hz, |w, _| w.to_vec())
 }
 
@@ -41,10 +49,7 @@ pub fn low(samples: &[f32], pitch_hz: &[Option<f32>]) -> Vec<Option<f32>> {
 /// excites the high band at once, so a periodic voice pulses there at f0 while
 /// breath noise does not.
 pub fn high(samples: &[f32], pitch_hz: &[Option<f32>]) -> Vec<Option<f32>> {
-    let x: Vec<f32> = analytic(samples, HIGH_HZ)
-        .iter()
-        .map(|z| z.norm())
-        .collect();
+    let x = analytic(samples, HIGH_HZ, Complex32::norm);
     per_frame(&x, pitch_hz, detrend)
 }
 
@@ -66,35 +71,46 @@ fn per_frame(
         .collect()
 }
 
-/// The analytic signal of `samples` restricted to `band`: its real part is the
-/// band-limited waveform, its magnitude the band's envelope. Done over the whole
-/// take at once, so no frame window shapes the envelope.
-fn analytic(samples: &[f32], band: (f32, f32)) -> Vec<Complex32> {
-    let n = samples.len().max(1).next_power_of_two();
+/// The analytic signal of `samples` restricted to `band`, `read` at every sample: its
+/// real part is the band-limited waveform, its magnitude the band's envelope. Every
+/// block overlaps the next, so no window shapes the envelope and none shows in it.
+fn analytic(samples: &[f32], band: (f32, f32), read: fn(Complex32) -> f32) -> Vec<f32> {
     let mut planner = FftPlanner::<f32>::new();
-    let mut buf: Vec<Complex32> = samples
-        .iter()
-        .map(|&s| Complex32::new(s, 0.0))
-        .chain(std::iter::repeat(Complex32::new(0.0, 0.0)))
-        .take(n)
-        .collect();
-    planner.plan_fft_forward(n).process(&mut buf);
-
+    let (forward, inverse) = (
+        planner.plan_fft_forward(BLOCK),
+        planner.plan_fft_inverse(BLOCK),
+    );
     let (lo, hi) = band;
-    for (k, bin) in buf.iter_mut().enumerate() {
-        let hz = k as f32 * ANALYSIS_RATE as f32 / n as f32;
-        // Negative frequencies dropped and positive ones doubled: the analytic
-        // signal. The 1/n of the inverse transform is folded in here.
-        let gain = if k == 0 || k >= n / 2 {
-            0.0
-        } else {
-            2.0 * skirt(hz - lo) * skirt(hi - hz) / n as f32
-        };
-        *bin *= gain;
+    let gains: Vec<f32> = (0..BLOCK)
+        .map(|k| {
+            let hz = k as f32 * ANALYSIS_RATE as f32 / BLOCK as f32;
+            // Negative frequencies dropped and positive ones doubled: the analytic
+            // signal. The 1/n of the inverse transform is folded in here.
+            if k == 0 || k >= BLOCK / 2 {
+                0.0
+            } else {
+                2.0 * skirt(hz - lo) * skirt(hi - hz) / BLOCK as f32
+            }
+        })
+        .collect();
+
+    let mut out = Vec::with_capacity(samples.len());
+    let mut buf = vec![Complex32::zero(); BLOCK];
+    for start in (0..samples.len()).step_by(BLOCK - 2 * MARGIN) {
+        for (j, slot) in buf.iter_mut().enumerate() {
+            let at = (start + j).checked_sub(MARGIN);
+            let x = at.and_then(|i| samples.get(i)).copied().unwrap_or(0.0);
+            *slot = Complex32::new(x, 0.0);
+        }
+        forward.process(&mut buf);
+        for (bin, gain) in buf.iter_mut().zip(&gains) {
+            *bin *= *gain;
+        }
+        inverse.process(&mut buf);
+        let middle = &buf[MARGIN..BLOCK - MARGIN];
+        out.extend(middle.iter().take(samples.len() - start).map(|z| read(*z)));
     }
-    planner.plan_fft_inverse(n).process(&mut buf);
-    buf.truncate(samples.len());
-    buf
+    out
 }
 
 /// 0 below the edge, 1 a skirt's width inside it, a raised cosine between.
@@ -136,9 +152,7 @@ fn aperiodicity(x: &[f32], period: f32) -> Option<f32> {
         .filter(|&lag| lag > 0 && lag < x.len())
         .filter_map(|lag| {
             let (a, b) = (&x[..x.len() - lag], &x[lag..]);
-            let ab: f32 = a.iter().zip(b).map(|(p, q)| p * q).sum();
-            let aa: f32 = a.iter().map(|p| p * p).sum();
-            let bb: f32 = b.iter().map(|q| q * q).sum();
+            let (ab, aa, bb) = (dot(a, b), dot(a, a), dot(b, b));
             (aa > f32::EPSILON && bb > f32::EPSILON).then(|| ab / (aa * bb).sqrt())
         })
         .reduce(f32::max)?;

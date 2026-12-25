@@ -1,0 +1,14 @@
+@if (detail(); as detail) {
+  <app-voiceprint-chart [voiceprint]="detail.voiceprint" />
+  <h3>Where the vowels went</h3>
+  <app-vowel-space [voiceprint]="detail.voiceprint" [corners]="store.corners()" />
+  <p class="facts">
+    Recorded at {{ detail.voiceprint.source.sampleRateHz | number }} samples a second ·
+    {{ detail.meta.voicedFraction * 100 | number: "1.0-0" }}% of it has a pitch ·
+    {{ detail.meta.onsetCount }} moments where the sound changed
+  </p>
+} @else if (store.error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+} @else {
+  <mat-progress-bar mode="indeterminate" aria-label="Fetching what was measured" />
+}

@@ -3,8 +3,10 @@
 //! read a voice is not aesthetic — an unvoiced frame has no measurement, not a
 //! measurement of zero — so a mapping only chooses what to do with a stream.
 
+use utterance_analysis::stats::quantile;
 use utterance_analysis::voiceprint::Voiceprint;
 
+use crate::params::Params;
 use crate::voice::Voice;
 
 /// Frames the pitch drift is averaged over: two seconds, so what survives is
@@ -19,9 +21,24 @@ pub const ROOT_FRAMES: usize = 20;
 /// fluttering at the syllable rate.
 pub const LEVEL_FRAMES: usize = 8;
 
-/// Every stream the continuous mappings read, each smoothed at its own timescale
-/// so the field moves at several rates at once. Built once here, so the mappings
-/// hear the same voice and differ only in what they make of it.
+/// Share of a take quieter than what counts as its loudest: the rest is a knock
+/// on the microphone or one shout, and everything is measured against this.
+const LOUDEST: f32 = 0.99;
+
+/// Share of a take whose mouth moves less than what counts as moving fully.
+const BUSIEST: f32 = 0.95;
+
+/// Most of a tone that may be breath: past this it stops being a quality of the
+/// tone and becomes hiss over it.
+const MAX_BREATH: f32 = 0.45;
+
+/// Aperiodicity at which a tone is fully breathy. Voicing is decided far below, so
+/// a frame here is one the tracker barely believed.
+const FULL_BREATH_APERIODICITY: f32 = 0.6;
+
+/// Every stream the mappings read, each smoothed at its own timescale so the
+/// music moves at several rates at once. Built once here, so the mappings hear the
+/// same voice and differ only in what they make of it.
 pub struct Streams {
     /// Octaves the voice sits from its habitual pitch (the profile's tonic).
     /// Against the take's own median instead, a take spoken entirely higher
@@ -33,29 +50,29 @@ pub struct Streams {
     pub front: Vec<f32>,
     /// Mouth shape from F3, -1..1 about the middle of the speaker's range.
     pub mouth: Vec<f32>,
-    /// Tone colour, 0..1.
+    /// Tone colour, 0..1, with `tone` applied.
     pub colour: Vec<f32>,
     /// Loudness, 0..1.
     pub level: Vec<f32>,
-    /// How fast the spectrum is changing. Smoothed least, or it becomes another
-    /// loudness curve.
+    /// How fast the spectrum is changing, 0..1 against the take's own busiest.
     pub stir: Vec<f32>,
-    /// Fraction of the tone that is breath, with `air` applied ([`breath`]).
+    /// Amplitude of the tone that is breath, with `air` applied ([`breath`]).
     pub breath: Vec<f32>,
 }
 
 impl Streams {
     /// Read `vp` as this speaker's voice.
-    pub fn read(vp: &Voiceprint, voice: &Voice, air: f32) -> Self {
+    pub fn read(vp: &Voiceprint, voice: &Voice, params: &Params) -> Self {
+        let extra = frames(vp, params.smooth);
         let unit = |values: &[f32], window| -> Vec<f32> {
-            smooth(values, window)
+            smooth(values, window + extra)
                 .into_iter()
                 .map(|v| v.clamp(0.0, 1.0))
                 .collect()
         };
         let (open, front) = vowel(vp, voice);
         Self {
-            drift_octaves: smooth(&filled(&vp.pitch.hz), DRIFT_FRAMES)
+            drift_octaves: smooth(&filled(&vp.pitch.hz), DRIFT_FRAMES + extra)
                 .into_iter()
                 .map(|hz| (hz / voice.tonic_hz).max(0.01).log2())
                 .collect(),
@@ -65,12 +82,24 @@ impl Streams {
                 .into_iter()
                 .map(|d| (d - 0.5) * 2.0)
                 .collect(),
-            colour: unit(&brightness(vp, voice), ROOT_FRAMES),
-            level: smooth(&level(vp), LEVEL_FRAMES),
-            stir: smooth(&vp.events.flux, LEVEL_FRAMES),
-            breath: breath(vp, air),
+            colour: unit(&brightness(vp, voice), ROOT_FRAMES)
+                .into_iter()
+                .map(|c| {
+                    // Toward one end of the speaker's range, not past it.
+                    let end = if params.tone > 0.0 { 1.0 } else { 0.0 };
+                    c + (end - c) * params.tone.abs()
+                })
+                .collect(),
+            level: unit(&level(vp), LEVEL_FRAMES),
+            stir: unit(&stir(vp), LEVEL_FRAMES),
+            breath: smooth(&breath(vp, params.air), LEVEL_FRAMES + extra),
         }
     }
+}
+
+/// How many frames of a take `seconds` are.
+pub fn frames(vp: &Voiceprint, seconds: f32) -> usize {
+    (seconds / vp.frame.hop_s.max(f32::EPSILON)).round() as usize
 }
 
 /// Vowel position per frame as (openness, frontness), 0..1 in the speaker's
@@ -144,57 +173,59 @@ pub fn filled(hz: &[Option<f32>]) -> Vec<f32> {
         .collect()
 }
 
-/// The take's loudest frame, in dBFS.
+/// The level of a take's loud moments, in dBFS.
 pub fn loudest_db(vp: &Voiceprint) -> f32 {
-    vp.rms_db.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+    quantile(&vp.rms_db, LOUDEST).unwrap_or(f32::NEG_INFINITY)
 }
 
-/// A level in dBFS as a linear amplitude relative to `loudest_db` — relative, so
-/// a quiet recording has the same dynamics as a loud one.
+/// A level in dBFS as a linear amplitude relative to `loudest_db`, 0..1 —
+/// relative, so a quiet recording has the same dynamics as a loud one.
 pub fn relative_amplitude(db: f32, loudest_db: f32) -> f32 {
-    10f32.powf((db - loudest_db) / 20.0)
+    10f32.powf((db - loudest_db) / 20.0).clamp(0.0, 1.0)
 }
 
-/// The energy envelope as a linear 0..1, relative to the take's loudest moment.
+/// The energy envelope as a linear 0..1, relative to the take's loud moments.
 pub fn level(vp: &Voiceprint) -> Vec<f32> {
     let loudest = loudest_db(vp);
     vp.rms_db
         .iter()
-        .map(|&db| relative_amplitude(db, loudest).clamp(0.0, 1.0))
+        .map(|&db| relative_amplitude(db, loudest))
         .collect()
 }
 
-/// Breath fraction at one frame, from how periodic the voice was there.
-fn breath_at(vp: &Voiceprint, i: usize) -> f32 {
-    breath_from(vp.pitch.aperiodicity.get(i).copied().unwrap_or_default())
+/// How fast the spectrum changes, against the take's own busiest moments: flux has
+/// no scale of its own, and a loud take would stir more than the same words said
+/// quietly.
+pub fn stir(vp: &Voiceprint) -> Vec<f32> {
+    let busiest = quantile(&vp.events.flux, BUSIEST).unwrap_or(0.0);
+    vp.events
+        .flux
+        .iter()
+        .map(|f| if busiest > 0.0 { f / busiest } else { 0.0 })
+        .collect()
 }
 
-/// An aperiodicity as a breath fraction: none when periodic, at most 0.3 so a
-/// tone stays a tone.
+/// An aperiodicity as breath: none when periodic, at most [`MAX_BREATH`].
 fn breath_from(aperiodicity: f32) -> f32 {
-    (aperiodicity / 0.6).clamp(0.0, 1.0) * 0.3
+    (aperiodicity / FULL_BREATH_APERIODICITY).clamp(0.0, 1.0) * MAX_BREATH
 }
 
 /// Breath per frame. The whole voice's aperiodicity sets it, which is breath in
 /// the consonants and pauses and next to none in a vowel; `air` adds the high
 /// band's, where a breathy vowel shows. Each frame takes the more breathy of the
-/// two, so `air` can only add breath, and at 0 nothing changes.
+/// two, so `air` can only add breath.
 pub fn breath(vp: &Voiceprint, air: f32) -> Vec<f32> {
     // Carried across unvoiced gaps, from none: a take that opens on a consonant
     // has no vowel to borrow breath from yet.
     let mut last = 0.0f32;
-    let high: Vec<f32> = (0..vp.frame.count)
+    (0..vp.frame.count)
         .map(|i| {
             if let Some(Some(a)) = vp.pitch.high_band_aperiodicity.get(i) {
                 last = *a;
             }
-            last
+            let whole = vp.pitch.aperiodicity.get(i).copied().unwrap_or_default();
+            breath_from(whole).max(air * breath_from(last))
         })
-        .collect();
-    smooth(&high, LEVEL_FRAMES)
-        .iter()
-        .enumerate()
-        .map(|(i, a)| breath_at(vp, i).max(air * breath_from(*a)))
         .collect()
 }
 
@@ -204,12 +235,21 @@ pub fn smooth(values: &[f32], window: usize) -> Vec<f32> {
     if values.is_empty() || window <= 1 {
         return values.to_vec();
     }
+    // Running sums, so a window of seconds costs no more than one of frames; in
+    // f64, so what is taken back out is what went in.
+    let mut sums = Vec::with_capacity(values.len() + 1);
+    let mut sum = 0.0f64;
+    sums.push(sum);
+    for v in values {
+        sum += f64::from(*v);
+        sums.push(sum);
+    }
     let half = window / 2;
     (0..values.len())
         .map(|i| {
             let lo = i.saturating_sub(half);
             let hi = (i + half + 1).min(values.len());
-            values[lo..hi].iter().sum::<f32>() / (hi - lo) as f32
+            ((sums[hi] - sums[lo]) / (hi - lo) as f64) as f32
         })
         .collect()
 }

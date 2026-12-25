@@ -10,7 +10,7 @@ use crate::frame::Frame;
 /// Identifies the analyser. **Bump it for any change that alters the output —
 /// the algorithm as much as the shape**: a shape change fails on deserialise, an
 /// algorithm change is silent.
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 /// What the recording was before analysis normalised it.
 #[derive(Clone, Debug, Serialize, Deserialize)]

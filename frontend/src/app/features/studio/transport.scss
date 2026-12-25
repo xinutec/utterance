@@ -1,0 +1,87 @@
+:host {
+  // Two rows and a line on a phone, and one row where there is the width for it.
+  display: grid;
+  grid-template:
+    "play clock compare" auto
+    "blend blend tools" auto
+    "noticed noticed noticed" auto
+    "trouble trouble trouble" auto
+    / auto 1fr auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  padding: 0 0.75rem 0.5rem;
+
+  @media (min-width: 900px) {
+    grid-template:
+      "play clock blend noticed compare tools" auto
+      "trouble trouble trouble trouble trouble trouble" auto
+      / auto auto 16rem 1fr auto auto;
+    padding: 0 1.25rem 0.75rem;
+  }
+}
+
+.play {
+  grid-area: play;
+}
+
+.clock {
+  grid-area: clock;
+  font: var(--mat-sys-title-medium);
+  // After the shorthand, which resets it. The digits must not dance.
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  .whole {
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.compare {
+  grid-area: compare;
+}
+
+.tools {
+  display: flex;
+  grid-area: tools;
+  justify-self: end;
+}
+
+.off {
+  opacity: 0.4;
+}
+
+.blend {
+  display: flex;
+  grid-area: blend;
+  align-items: center;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-slider {
+    flex: 1;
+    min-width: 0;
+    // Clear of the words at both ends, which the thumb would lie over.
+    margin: 0 0.75rem;
+  }
+}
+
+.noticed {
+  grid-area: noticed;
+  // A line whatever it says, so that saying something moves nothing.
+  min-height: 1lh;
+  margin: 0;
+  overflow: hidden;
+  font: var(--mat-sys-body-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quiet {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.trouble {
+  grid-area: trouble;
+  margin: 0.25rem 0 0;
+  color: var(--mat-sys-error);
+}

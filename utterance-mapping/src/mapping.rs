@@ -1,16 +1,18 @@
 //! The mappings, as a closed set.
 //!
-//! An enum rather than names, so a misspelling cannot compile.
-//! [`Mapping::score`] is the dispatch: a variant added here fails to compile
-//! until it says what it makes and how it sounds, and the route that combines
-//! them never names one.
+//! An enum rather than names, so a misspelling cannot compile. A variant added
+//! here fails to compile until it says what it makes and how it sounds, and the
+//! route that combines them never names one.
 
 use serde::{Deserialize, Serialize};
 use utterance_analysis::voiceprint::Voiceprint;
 
+use crate::lattice::Lattice;
 use crate::params::Params;
 use crate::score::Score;
+use crate::streams::Streams;
 use crate::voice::Voice;
+use crate::{consonants, field, notes, tonnetz};
 
 /// What a mapping produces, and so what it competes for: a score holds one field
 /// and one list of events. Clashes follow from the material, so a new mapping
@@ -73,9 +75,9 @@ impl Mapping {
     /// What to call it in front of a person.
     pub fn label(self) -> &'static str {
         match self {
-            Mapping::Field => "Field",
-            Mapping::Tonnetz => "Lattice",
-            Mapping::Notes => "Notes",
+            Mapping::Field => "Flow",
+            Mapping::Tonnetz => "Chords",
+            Mapping::Notes => "Bells",
         }
     }
 
@@ -90,34 +92,89 @@ impl Mapping {
     /// What it does, for someone deciding whether to pick it.
     pub fn about(self) -> &'static str {
         match self {
-            Mapping::Field => {
-                "Every frame sounds. A continuous texture that moves with the voice \
-                 rather than a sequence of notes."
-            }
+            Mapping::Field => "The tones slide with the voice and never stop.",
             Mapping::Tonnetz => {
-                "The same texture, with the vowel walking a harmonic lattice built from \
-                 the speaker's own consonances. Chords hold while the mouth holds, and \
-                 change by keeping two voices and stepping one."
+                "Chords built from the two clearest intervals of the voice. They hold \
+                 while the mouth holds, and change a note or two at a time."
             }
-            Mapping::Notes => {
-                "Discrete events at onsets. Closer to a melody, though its rhythm \
-                 follows spectral change rather than syllables."
-            }
+            Mapping::Notes => "A struck note, left to ring, each time the voice moves to another.",
         }
     }
 
-    /// Sound this mapping. The dispatch lives here, exhaustively, so the route
-    /// never needs to know what kind of thing a mapping is.
-    pub fn score(self, vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+    /// Why this voice cannot be played this way, if it cannot. Only the lattice can
+    /// fail: it needs two intervals pointing different ways, where the others play
+    /// whatever notes there are.
+    pub fn refusal(self, voice: &Voice) -> Option<String> {
         match self {
-            Mapping::Field => crate::field::score(vp, voice, params),
-            Mapping::Tonnetz => crate::tonnetz::score(vp, voice, params),
-            Mapping::Notes => crate::compose::compose(vp, voice, params),
+            Mapping::Field | Mapping::Notes => None,
+            Mapping::Tonnetz => Lattice::from_tuning(&voice.tuning)
+                .err()
+                .map(|why| format!("{} cannot be played from this voice: {why}", self.label())),
         }
+    }
+
+    /// This mapping alone.
+    pub fn score(self, vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+        score(&[self], vp, voice, params)
     }
 }
 
-/// Mappings that sound a continuous field, and so read the field knobs. A
-/// `const` because `Knob::mappings` is one; `continuous_is_every_texture_mapping`
-/// holds it to [`Mapping::makes`].
+/// The first two mappings asked for that make the same material, and so cannot both
+/// be heard. The same one twice is only redundant.
+pub fn rivals(chosen: &[Mapping]) -> Option<(Mapping, Mapping)> {
+    chosen.iter().enumerate().find_map(|(i, one)| {
+        chosen[i + 1..]
+            .iter()
+            .find(|other| *other != one && other.makes() == one.makes())
+            .map(|other| (*one, *other))
+    })
+}
+
+/// Everything a take sounds like through the mappings chosen, one of each material
+/// at most, with the speaker's own consonants.
+pub fn score(chosen: &[Mapping], vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+    let params = params.sane();
+    let heard = Streams::read(vp, voice, &params);
+    let mut score = Score {
+        duration_s: vp.source.duration_s,
+        palette: voice.palette.clone(),
+        detune_cents: voice.detune_cents,
+        field: None,
+        events: Vec::new(),
+        noise: consonants::compose(vp, params.consonants),
+        space: params.space,
+    };
+    for mapping in chosen {
+        match mapping {
+            Mapping::Field => score.field = field::compose(vp, voice, &heard, &params),
+            Mapping::Tonnetz => score.field = tonnetz::compose(vp, voice, &heard, &params),
+            Mapping::Notes => score.events = notes::compose(vp, voice, &heard, &params),
+        }
+    }
+    at_pace(score, params.pace)
+}
+
+/// The same piece, `pace` times as fast. What moves is when things happen: a bell
+/// rings and a consonant hisses as long as it did.
+fn at_pace(mut score: Score, pace: f32) -> Score {
+    score.duration_s /= pace;
+    if let Some(field) = &mut score.field {
+        field.hop_s /= pace;
+    }
+    for event in &mut score.events {
+        event.start_s /= pace;
+    }
+    for event in &mut score.noise {
+        event.start_s /= pace;
+    }
+    score
+}
+
+/// Every mapping. A `const` because `Knob::mappings` is one.
+pub const EVERY: &[Mapping] = &Mapping::ALL;
+
+/// Mappings that sound a continuous texture, and those that strike notes;
+/// `the_sets_agree_with_what_each_mapping_makes` holds them to
+/// [`Mapping::makes`].
 pub const CONTINUOUS: &[Mapping] = &[Mapping::Field, Mapping::Tonnetz];
+pub const STRUCK: &[Mapping] = &[Mapping::Notes];
