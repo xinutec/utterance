@@ -352,8 +352,8 @@ daily work.
 ## Open questions
 
 - **How should the derived tuning be heard?** *Whether* it can be is settled: it
-  can, for most of the time on every take, sung or spoken (`hear --take … bind=1
-  bind=0`). It long seemed inaudible because the synthesiser could not hold a
+  can, on every take, sung or spoken, and in chords for nearly all of it (`hear --take
+  … bind=1 bind=0`). It long seemed inaudible because the synthesiser could not hold a
   pitch: a phase that lost its digits let a still voice drift by a semitone and
   more within a minute, against the dozen cents a tuning is about. Every verdict by
   ear from before that was fixed was given on such a render.
