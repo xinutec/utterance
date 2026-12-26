@@ -448,6 +448,22 @@ test("what has not changed goes on sounding while another part changes", async (
   expect(await waves()).toBe(6);
 });
 
+test("a new part comes into sight, below the player that stays where it is", async ({ page }) => {
+  const more = Array.from({ length: 3 }, () => LAYERED.split("&part=")[1]);
+  await page.goto(`${STUDIO}?mapping=tonnetz&rounds=5&part=${more.join("&part=")}`);
+  // Below the rows, so the page is scrolled down to it.
+  await page.getByRole("button", { name: "Add a take" }).click();
+  await page.locator("app-join-sheet").getByRole("button", { name: /humming/ }).click();
+  await expect(page.locator("app-parts .part")).toHaveCount(5);
+  const clear = (): Promise<boolean> =>
+    page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      const [part, device] = [box(".part.shaped"), box(".device")];
+      return !!part && !!device && part.top >= device.bottom && part.bottom <= window.innerHeight;
+    });
+  await expect.poll(clear).toBe(true);
+});
+
 test("every part has a lane of its own, and a phone has room for eight", async ({ page }, testInfo) => {
   const more = Array.from({ length: 7 }, () => LAYERED.split("&part=")[1]);
   await page.setViewportSize({ width: 390, height: 1900 });

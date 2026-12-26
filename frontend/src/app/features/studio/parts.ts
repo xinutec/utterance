@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  type ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  viewChild,
+} from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatButtonToggleModule } from "@angular/material/button-toggle";
 import { MatIconModule } from "@angular/material/icon";
@@ -45,6 +54,10 @@ export class Parts {
   private readonly controls = inject(ControlsStore);
   private readonly sheets = inject(Sheets);
   private readonly store = inject(RecordingsStore);
+
+  private readonly injector = inject(Injector);
+
+  private readonly list = viewChild<ElementRef<HTMLElement>>("list");
 
   readonly canRecord = Recorder.supported;
 
@@ -109,7 +122,13 @@ export class Parts {
       .open<JoinSheet, boolean, Joining>(JoinSheet, { data: sing, disableClose: sing })
       .afterDismissed()
       .subscribe((joining) => {
-        if (joining) this.state.join(joining.take, joining.role, joining);
+        if (!joining) return;
+        this.state.join(joining.take, joining.role, joining);
+        // Whoever has just made a part wants to see it, clear of the player above.
+        afterNextRender(
+          () => this.list()?.nativeElement.lastElementChild?.scrollIntoView({ block: "end", behavior: "smooth" }),
+          { injector: this.injector },
+        );
       });
   }
 

@@ -202,6 +202,8 @@ export class Player {
     const { stage, current } = this;
     const music = this.loaded();
     if (!stage || !current || !music) return;
+    // A phone stops it for a call, or as the microphone opens, and the clock with it.
+    if (stage.ctx.state !== "running") void stage.ctx.resume();
     const now = stage.ctx.currentTime;
     const duration = durationOf(music);
     const end = current.origin + duration;

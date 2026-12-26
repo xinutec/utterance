@@ -1,6 +1,6 @@
 @if (rows().length > 1) {
   <h2>Parts</h2>
-  <ul class="parts">
+  <ul #list class="parts">
     @for (row of rows(); track row.which) {
       @let shaped = row.which === state.selected();
       <li class="part" [class.shaped]="shaped" [class.muted]="row.part.muted" [style.--part]="row.colour">
