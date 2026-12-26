@@ -382,10 +382,17 @@ daily work.
   is rougher, steadier or more harmonious. They differ, and in nothing that has a word.
 
 - **Where in all this is there something worth hearing?** The sliders of a part are a
-  space of many dimensions, which nobody can see. The ear model can say how different two places in it
-  sound, so it can draw a map on which what sounds alike lies close together, to move
-  about in with one finger. Which way is up on such a map, and how much of the space fits
-  on it, is not known.
+  space of many dimensions, which nobody can see. The ear model can say how different
+  two places in it sound, so it can draw a map on which what sounds alike lies close
+  together, to move about in with one finger.
+
+  Measured on 129 settings of two takes, eight seconds of each, in steps of what a
+  listener notices and leaving loudness out: two directions hold three fifths of all the
+  difference there is, one from dark and thin to bright and full, the other from calm to
+  lively, and distances on that flat map go along with distances to the ear at 0.9. But
+  the map of one take is not the map of another: where a setting lies along either
+  direction agreed at 0.6 at best. So it has to be drawn for each take, which is a
+  minute's work for the server and not a table to ship.
 
 - **What does each knob do to an ear?** `hear --knobs` turns every one from end to
   end and names what changes, in steps of what a listener just notices. It counts
