@@ -2,6 +2,7 @@
 import type { Knob } from "./Knob";
 import type { MappingChoice } from "./MappingChoice";
 import type { MoodChoice } from "./MoodChoice";
+import type { Sheets } from "./Sheets";
 
 /**
  * Everything a person can turn, described by the code that obeys it.
@@ -10,4 +11,8 @@ export type Controls = { knobs: Array<Knob>, mappings: Array<MappingChoice>, moo
 /**
  * What a part can be to the one it plays over.
  */
-roles: Array<MoodChoice>, };
+roles: Array<MoodChoice>, 
+/**
+ * How much of what the knobs carry a sound through fits on the map.
+ */
+map: Sheets, };

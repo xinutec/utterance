@@ -12,7 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Player } from "../../audio/player";
 import { ControlsStore } from "../../controls-store";
 import type { Music } from "../../audio/music";
-import type { Knob, MappingChoice, MoodChoice, Noticed, Part, RecordingMeta } from "../../models";
+import type {
+  Knob,
+  MappingChoice,
+  MoodChoice,
+  Noticed,
+  Part,
+  RecordingMeta,
+  Sheet,
+  Sheets,
+} from "../../models";
 import { ApiError, RecordingsApi } from "../../recordings-api";
 import { Feedback } from "../../shared/feedback";
 import { StudioState } from "./studio-state";
@@ -29,8 +38,21 @@ const SPACE: Knob = {
   about: "",
   group: "tone",
   mappings: ["field", "tonnetz", "notes"],
+  scale: "even",
+  // Downward, and by all of the map.
+  carries: { texture: [0, -2], bells: [0, -2] },
   primary: true,
 };
+/** To the right, and nothing else. */
+const TONE: Knob = {
+  ...SPACE,
+  name: "tone",
+  label: "Brightness",
+  min: -1,
+  default: 0,
+  carries: { texture: [2, 0], bells: [2, 0] },
+};
+const SHEET: Sheet = { middle: [1, -1], half: [1, 1] };
 const MAPPINGS: MappingChoice[] = [
   { name: "field", label: "Flow", makes: "texture", about: "" },
   { name: "tonnetz", label: "Chords", makes: "texture", about: "" },
@@ -67,10 +89,11 @@ function setUp() {
     durationS: signal(10),
   };
   const controls = {
-    knobs: signal([SPACE]),
+    knobs: signal([SPACE, TONE]),
     mappings: signal(MAPPINGS),
     moods: signal(MOODS),
     roles: signal([BELLS]),
+    map: signal<Sheets>({ texture: SHEET, bells: SHEET }),
   };
   const feedback = { tell: vi.fn() };
   TestBed.configureTestingModule({
@@ -383,6 +406,63 @@ describe("parts", () => {
     expect(state.settings().over[0]).toMatchObject({ take: "b", level: 0.7, mapping: ["tonnetz"] });
     state.restore(state.read("mapping=field&space=0"));
     expect(state.settings().over).toHaveLength(0);
+  });
+});
+
+describe("the map", () => {
+  /** Where the part being shaped is. */
+  const at = (state: StudioState): number[] => (state.places()[state.selected()] ?? []).map((x) => Math.round(x * 100) / 100);
+
+  it("has a slider and a finger move each other", () => {
+    const { state, turn } = setUp();
+    state.open("a", "mapping=field&space=0.5", null);
+    expect(at(state)).toEqual([0.5, 0.5]);
+    turn(0.2);
+    expect(at(state)).toEqual([0.5, 0.8]);
+    state.wander(0, [0.75, 0.3]);
+    expect([state.value(SPACE), state.value(TONE)]).toEqual([0.7, 0.5]);
+    expect(at(state)).toEqual([0.75, 0.3]);
+  });
+
+  it("keeps a finger where it is between two steps of a slider", () => {
+    const { state } = setUp();
+    state.open("a", "mapping=field", null);
+    state.wander(0, [0.612, 0.487]);
+    expect(state.places()[0]).toEqual([0.612, 0.487]);
+    state.undo();
+    expect(at(state)).toEqual([0.5, 0.65]);
+  });
+
+  it("does not throw away at the first touch what was set by hand", () => {
+    // Nowhere near a mood, and in a manner none of them has.
+    const { state, turn } = setUp();
+    state.open("a", "mapping=field&tone=-0.8", null);
+    turn(0.05);
+    const [place = [NaN, NaN]] = state.places();
+    state.wander(0, [place[0] + 0.001, place[1]]);
+    expect([state.value(SPACE), state.value(TONE)]).toEqual([0.05, -0.8]);
+    // Nor on the way back from somewhere else.
+    state.wander(0, [0.9, 0.2]);
+    state.wander(0, place);
+    expect([state.value(SPACE), state.value(TONE)]).toEqual([0.05, -0.8]);
+  });
+
+  it("moves the part whose dot is under the finger, and shapes that one from then on", () => {
+    const { state } = setUp();
+    const second = encodeURIComponent("take=b&mapping=notes&height=1");
+    state.open("a", `mapping=field&part=${second}`, null);
+    state.wander(1, [0.2, 0.2]);
+    expect(state.selected()).toBe(1);
+    expect(state.settings().knobs).toEqual({});
+    expect(state.settings().over[0]?.knobs).toEqual({ space: 0.8, tone: -0.6 });
+  });
+
+  it("is one step to take back, however far a finger went", () => {
+    const { state } = setUp();
+    state.open("a", "mapping=field", null);
+    for (let i = 1; i < 9; i++) state.wander(0, [i / 10, i / 10]);
+    state.undo();
+    expect(state.query()).toBe("mapping=field");
   });
 });
 

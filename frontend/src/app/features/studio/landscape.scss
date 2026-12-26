@@ -1,0 +1,56 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+mat-button-toggle-group {
+  display: flex;
+  max-width: 26rem;
+  margin-bottom: 0.75rem;
+}
+
+mat-button-toggle {
+  flex: 1;
+  text-align: center;
+
+  mat-icon {
+    margin-right: 0.25rem;
+    vertical-align: middle;
+  }
+}
+
+.where {
+  // A line whatever it says, so that saying something moves nothing.
+  min-height: 1lh;
+  margin: 0.5rem 0 0;
+  overflow: hidden;
+  font: var(--mat-sys-body-medium);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.do {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.kept {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+  }
+
+  .playing {
+    outline: 2px solid var(--mat-sys-primary);
+  }
+}

@@ -1,4 +1,9 @@
-<app-stage class="stage" [music]="state.music()" />
+<div class="show">
+  <app-stage class="stage" [music]="state.music()" />
+  @if (played()) {
+    <app-map-pad class="pad" whole />
+  }
+</div>
 <div class="foot">
   <button
     matIconButton
@@ -9,6 +14,16 @@
     <mat-icon>{{ player.playing() ? "pause" : "play_arrow" }}</mat-icon>
   </button>
   <span class="clock">{{ player.at() | clock }} / {{ player.durationS() | clock }}</span>
+  <button
+    matIconButton
+    type="button"
+    aria-label="Move the sound with a finger"
+    [class.on]="played()"
+    [attr.aria-pressed]="played()"
+    (click)="played.set(!played())"
+  >
+    <mat-icon>touch_app</mat-icon>
+  </button>
   <button matIconButton type="button" mat-dialog-close aria-label="Back to the controls">
     <mat-icon>fullscreen_exit</mat-icon>
   </button>

@@ -1,10 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
-import { MatButtonToggleModule } from "@angular/material/button-toggle";
 import { MatIconModule } from "@angular/material/icon";
 
-import { ControlsStore } from "../../controls-store";
-import type { Group, Knob, Mapping } from "../../models";
+import type { Group, Knob } from "../../models";
 import { KnobRow } from "./knob-row";
 import { StudioState } from "./studio-state";
 import { Wheel } from "./wheel";
@@ -16,37 +14,18 @@ const GROUPS: readonly { readonly group: Group; readonly title: string }[] = [
   { group: "tone", title: "Tone" },
 ];
 
-/** A picture for each mapping. `Record`, so that one added in Rust needs one here. */
-const ICONS: Readonly<Record<Mapping, string>> = {
-  field: "waves",
-  tonnetz: "layers",
-  notes: "notifications",
-};
-
 /** Every control, sorted by what it changes in what is heard. */
 @Component({
   selector: "app-controls",
   templateUrl: "./controls.html",
   styleUrl: "./controls.scss",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KnobRow, MatButtonModule, MatButtonToggleModule, MatIconModule, Wheel],
+  imports: [KnobRow, MatButtonModule, MatIconModule, Wheel],
 })
 export class Controls {
   readonly state = inject(StudioState);
-  private readonly table = inject(ControlsStore);
 
-  readonly mappings = computed(() =>
-    this.table.mappings().map((m) => ({ ...m, icon: ICONS[m.name] })),
-  );
-  readonly playing = computed(() => [...this.state.part().mapping]);
   readonly scale = computed(() => this.state.music()?.[this.state.selected()]?.part.scale ?? []);
-  /** What the mappings chosen do, in their own words. */
-  readonly about = computed(() =>
-    this.mappings()
-      .filter((m) => this.state.part().mapping.includes(m.name))
-      .map((m) => m.about)
-      .join(" "),
-  );
 
   /** Groups whose finer knobs are on show. */
   readonly open = signal<ReadonlySet<Group>>(new Set());
@@ -73,10 +52,6 @@ export class Controls {
       if (!next.delete(group)) next.add(group);
       return next;
     });
-  }
-
-  play(mappings: Mapping[]): void {
-    this.state.play(mappings);
   }
 
   private moved(knob: Knob): boolean {

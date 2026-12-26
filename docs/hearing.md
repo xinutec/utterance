@@ -11,6 +11,7 @@ cargo run --release --bin hear -- before.wav after.wav
 cargo run --release --bin hear -- --take speech 'mapping=field' 'mapping=field&air=1'
 cargo run --release --bin hear -- --knobs      # what each knob does, by ear
 cargo run --release --bin hear -- --chords inconData/data-raw/bowl18/data
+cargo run --release --bin map                  # how far the map goes along with the ear
 ```
 
 ## What it says
@@ -30,6 +31,8 @@ be, so it can also find the synthesiser wrong.
 
 - The studio says what changed, in these words, whenever something has
   (`/api/recordings/{id}/difference`).
+- The map of how the settings sound is drawn by it, and `tests/map.rs` holds that right
+  is brighter and up is livelier.
 - `tests/sound.rs` holds the claims about sound that would otherwise need somebody to
   listen: both ends of every knob can be heard, a knob does what its label says, and
   the voice's own tuning can be told from a piano's.
@@ -97,6 +100,40 @@ independent implementation (MoSQITo) within 3 % on seventeen sounds.
 **Things nobody can hear.** Turning a sound upside down, delaying it by a sample
 or shifting every partial's phase changes every sample and must change nothing
 here (`tests/detect.rs`).
+
+## The map of sounds
+
+Its two sides were found by playing chance settings on real takes and comparing what was
+heard, in steps and leaving loudness out. How lively it is, which is wobble and motion,
+makes up more than half of all the difference between two settings. How bright it is,
+which is brightness and fullness, makes up another tenth to a fifth. Together they hold
+three quarters of it or more, for Flow, Chords and Bells alike.
+
+One take says little about a setting, and that is not because it is that take. What was
+heard in eight seconds of it agrees with another passage of the same take no better than
+with another take, but for brightness:
+
+| Correlation over settings | Another passage | Another take |
+| --- | --- | --- |
+| Brightness | 0.79 | 0.57 |
+| Fullness | 0.79 | 0.73 |
+| Wobble | 0.49 | 0.60 |
+| Motion | 0.59 | 0.67 |
+
+So how far each knob carries a sound is measured over eight takes together, with 418
+settings of the textures and 262 of the bells, and stands in the table of knobs to the
+nearest half step. `map` measures it again and says how far each number may be off. It
+also says how far the map goes along with the ear, at sixteen places spread over it:
+
+| Correlation | Right is brighter | Up is livelier |
+| --- | --- | --- |
+| Flow | 0.99 | 0.98 |
+| Chords | 0.99 | 0.97 |
+| Bells | 0.98 | 0.96 |
+| Chords and bells | 0.99 | 0.97 |
+
+That is for the takes together. By itself a take can differ: the one that went along
+least with the others in how much it wobbles did so at 0.26.
 
 ## Where not to believe it
 

@@ -30,6 +30,7 @@ import {
   withMappings,
   withPart,
 } from "./settings";
+import { type Place, SoundMap, within } from "./sound-map";
 
 /** Parts held on to, so that before and now, and undo, answer at once. */
 const REMEMBERED = 32;
@@ -51,6 +52,24 @@ interface Wish {
   readonly id: string;
   readonly settings: Settings;
   readonly queries: readonly string[];
+}
+
+/** A mood where it lies on the map. */
+export interface Mood {
+  readonly name: string;
+  readonly about: string;
+  readonly manner: Manner;
+  /** As written, which says whether it is what plays. */
+  readonly query: string;
+  readonly at: Place;
+}
+
+/** Where a finger on the map left a part, and what it was before the finger came. */
+interface Left {
+  readonly which: number;
+  readonly manner: string;
+  readonly at: Place;
+  readonly own: Manner;
 }
 
 /** What a step taken back returns to: how it was, and what that was compared with. */
@@ -92,6 +111,30 @@ export class StudioState {
   readonly part = computed<PartSettings>(() => parts(this.settings())[this.selected()] ?? this.settings());
   /** Whether there are as many parts as there can be. */
   readonly full = computed(() => parts(this.settings()).length >= MOST_PARTS);
+
+  private readonly map = computed(() => {
+    const [knobs, mappings, map] = [this.controls.knobs(), this.controls.mappings(), this.controls.map()];
+    if (!map) return null;
+    return new SoundMap({ knobs, mappings, map }, this.controls.moods().map((mood) => this.read(mood.settings)));
+  });
+  /** The moods, and where each of them lies. */
+  readonly moods = computed<readonly Mood[]>(() =>
+    this.controls.moods().map(({ name, about, settings }) => {
+      const manner = this.read(settings);
+      return { name, about, manner, query: this.writeManner(manner), at: this.placeOf(manner) };
+    }),
+  );
+  private readonly left = signal<Left | null>(null);
+  /** Where each part lies on the map, once there is one. */
+  readonly places = computed<readonly Place[]>(() => {
+    if (!this.map()) return [];
+    const left = this.left();
+    return parts(this.settings()).map((part, which) => {
+      // To where the finger was exactly, which is between two steps of every slider.
+      if (left?.which === which && left.manner === this.writeManner(part)) return left.at;
+      return this.placeOf(part);
+    });
+  });
 
   readonly music = signal<Music | null>(null);
   readonly trouble = signal<Trouble | null>(null);
@@ -199,6 +242,34 @@ export class StudioState {
 
   play(mappings: readonly Mapping[]): void {
     this.shape((part) => withMappings(part, mappings, this.controls.mappings()));
+  }
+
+  /** Where a way of playing lies on the map, or as near as the map goes. */
+  placeOf(manner: Manner): Place {
+    return within(this.map()?.place(manner) ?? [0.5, 0.5]);
+  }
+
+  /** Whether it is bells and nothing else, which have a map of their own. */
+  isBells(manner: Manner): boolean {
+    return this.map()?.isBells(manner) ?? false;
+  }
+
+  /** What a part sounds like at a place, were it there. */
+  soundAt(at: Place, manner: Manner): Manner {
+    return this.map()?.sound(at, manner, null) ?? manner;
+  }
+
+  /** Have a part sound as it does at a place on the map, and shape it from here on. */
+  wander(which: number, at: Place): void {
+    const [map, part, left] = [this.map(), parts(this.settings())[which], this.left()];
+    if (!map || !part) return;
+    this.select(which);
+    // Whatever the finger finds is a place of its own while it wanders, or its first touch
+    // would throw away what was set by hand. What it left there itself is on the map already.
+    const own = left?.which === which && left.manner === this.writeManner(part) ? left.own : part;
+    const { knobs } = map.sound(at, part, own);
+    this.move(withPart(this.settings(), which, (p) => ({ ...p, knobs })));
+    this.left.set({ which, manner: this.writeManner({ ...part, knobs }), at, own });
   }
 
   /** Play the part being shaped in the manner of a mood. What is changed from here on is compared with it. */

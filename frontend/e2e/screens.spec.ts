@@ -15,8 +15,8 @@ import { TAKE, expect, refuse, test } from "./mocks";
  * overflow read fine in source and only show in a browser.
  */
 
-/** The row of moods, which is meant to be pushed along. */
-const SCROLLS = { allow: [".moods"] };
+/** The dot of a part lies on the mood it is playing, whose name is beside it. */
+const UNDER_A_DOT = [".mark"];
 
 /** A disabled button lets a finger through to what is behind it, and so reads as covered. */
 const PRESSABLE = 'button:enabled, a[href], [role="button"]:not(:disabled)';
@@ -37,9 +37,9 @@ for (const { route, url } of screens(routesFrom("e2e/routes.json"), { id: TAKE.i
       await page.setViewportSize({ width, height: 780 });
       await page.goto(url);
       await page.waitForLoadState("networkidle");
-      await expectCleanLayout(page, testInfo, SCROLLS);
+      await expectCleanLayout(page, testInfo);
       await expectNoStarvedText(page, testInfo);
-      await expectNoOccludedControls(page, testInfo, PRESSABLE);
+      await expectNoOccludedControls(page, testInfo, PRESSABLE, UNDER_A_DOT);
     });
   }
 }

@@ -9,8 +9,25 @@
   background: rgb(23 16 48); // dev-lint: allow-hardcoded-color the stage has its own light, in both themes
 }
 
-.stage {
+.show {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  // Both are drawn to the size there is: there is never more of them to scroll to.
+  overflow: hidden;
+}
+
+.stage,
+.pad {
+  flex: 1 1 0;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.on {
+  color: var(--mat-sys-primary);
 }
 
 .foot {
@@ -19,22 +36,35 @@
   padding: 0 0.5rem 0.5rem;
 }
 
-// On a phone held sideways every line counts: the buttons go either side of the row
-// they would otherwise be under.
+// Wider than it is high, the two go side by side.
+@media (orientation: landscape) {
+  .show {
+    flex-direction: row;
+  }
+}
+
+// On a phone held sideways every line counts: while there is only something to watch, the
+// buttons go either side of the row they would otherwise be under.
 @media (max-height: 30rem) {
-  .stage {
-    --row-margin: 0 4rem 0.5rem 9.5rem;
+  :host(:not(.played)) {
+    .stage {
+      --row-margin: 0 7rem 0.5rem 9.5rem;
+    }
+
+    .foot {
+      position: absolute;
+      inset: auto 0 0;
+      padding-bottom: 0.125rem;
+      pointer-events: none;
+
+      button {
+        pointer-events: auto;
+      }
+    }
   }
 
   .foot {
-    position: absolute;
-    inset: auto 0 0;
-    padding-bottom: 0.125rem;
-    pointer-events: none;
-
-    button {
-      pointer-events: auto;
-    }
+    padding-bottom: 0;
   }
 }
 

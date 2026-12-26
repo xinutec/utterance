@@ -99,13 +99,23 @@ the first does alone (`tests/sound.rs`). It happens to a finished score, so no m
 knows of it and every one of them can be played over any other.
 
 Anything a mapping chooses that could reasonably be chosen differently belongs in
-`params::Params` and is reachable from the render URL — a constant can only be
-changed by editing and rebuilding, and these are meant to be swept by whoever is
-listening. `params::KNOBS` describes each one well enough to be offered as a
-control: its range, what each end sounds like, which side of the music it changes,
-and a line saying what it does. `moods.rs` names places to start among them. The
-server publishes both at `GET /api/controls`, so the page is generated from the
-crate that obeys it rather than maintained alongside it.
+`params::Params` and is reachable from the render URL — a constant can only be changed
+by editing and rebuilding, and these are meant to be swept by whoever is listening.
+`params::KNOBS` describes each one well enough to be offered as a control: its range,
+what each end sounds like, which side of the music it changes, and a line saying what it
+does. `moods.rs` names places to start among them, and `map.rs` says where every setting
+lies among all the others by how it sounds. The server publishes all of it at `GET
+/api/controls`, so the page is generated from the crate that obeys it rather than
+maintained alongside it.
+
+**The map is flat, and has a sound at every place.** There are more knobs than anybody
+can see at once, and most of what they change for a listener is how lively it sounds and
+how bright (`hearing.md`). Those are its two sides. Each knob carries the sound so far
+along either, which was measured once and is in the table beside its range. So a setting
+has a place without anybody listening to it, a mood is on the map by being written down,
+and a slider moves the dot. The other way round a place has many settings, and the ones
+taken are nearest to the moods round about, so that halfway between two of them sounds
+like something in between.
 
 **realisation** (`utterance-realisation`) turns a score into sound. Mechanical, and
 additive rather than sampled — forced rather than chosen, because a derived
@@ -156,6 +166,11 @@ shaped, and a slider is heard as it moves.
   between a hand and what it did. The arrangement is a small fraction of the size of
   its audio, and a change crossfades to the new piece at the same moment of the
   music.
+- **One finger, or every slider.** Pulling the dot of a part over the map turns whatever
+  knobs take the sound there, while it plays; the sliders show which, and are there for
+  what the map leaves out. The page works the map out by itself (`sound-map.ts`), sixty
+  times a second being too often to ask, and is held to the crate's by places and sounds
+  that the crate writes down (`tests/map.json`).
 - **Before is one tap from now.** What has been changed is compared with where it was
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.
@@ -168,8 +183,8 @@ shaped, and a slider is heard as it moves.
   speaker spoke running through them.
 - **It is a loop to sing over.** The take of a page is the first part. Another one joins
   in by a tap, or is sung while the music plays and comes back in the round where it was
-  sung. Each part is shaped by itself, with the same moods and sliders, and is its own
-  request: turning something in one leaves the others sounding, and only the first
+  sung. Each part is shaped by itself, with a dot of its own on the same map, and is its
+  own request: turning something in one leaves the others sounding, and only the first
   changes them all, since they take their notes from it. All of them together are as
   loud as one alone, so adding a part cannot win by being louder.
 

@@ -24,6 +24,34 @@ pub enum Group {
     Tone,
 }
 
+/// How a knob's numbers go along with how much is heard to change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum Scale {
+    /// As much for every step.
+    Even,
+    /// As much for every doubling.
+    Ratio,
+    /// Most at the bottom, and ever less.
+    Root,
+}
+
+/// How far a knob carries the sound across the map from its lowest setting to its
+/// highest, right toward bright and up toward lively, in steps of what a listener
+/// notices. As it was heard: `src/bin/map.rs` measures it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Carries {
+    /// In anything with a texture in it.
+    pub texture: [f32; 2],
+    /// In bells alone.
+    pub bells: [f32; 2],
+}
+
 /// One knob, described well enough that a UI can offer it without being told.
 ///
 /// The range lives here, not in the UI, so a slider can never offer a value the
@@ -53,6 +81,10 @@ pub struct Knob {
     /// Mappings this knob reaches. A slider shown beside a mapping that ignores it
     /// moves and changes nothing, so the knob says, and `tests/sound.rs` listens.
     pub mappings: &'static [Mapping],
+    pub scale: Scale,
+    /// Which way it carries the sound on the map ([`crate::map`]), or `None` for one that
+    /// the map leaves alone.
+    pub carries: Option<Carries>,
     /// Whether to offer this one before anybody asks for it.
     ///
     /// Primary knobs decide what kind of piece this is; the rest adjust a piece
@@ -116,6 +148,8 @@ macro_rules! knobs {
             about: $about:expr,
             group: $group:expr,
             mappings: $mappings:expr,
+            scale: $scale:expr,
+            carries: $carries:expr,
             primary: $primary:expr,
         }
     )*) => {
@@ -165,6 +199,8 @@ macro_rules! knobs {
                 about: $about,
                 group: $group,
                 mappings: $mappings,
+                scale: $scale,
+                carries: $carries,
                 primary: $primary,
             };
         )*
@@ -237,6 +273,11 @@ macro_rules! knobs {
     };
 }
 
+/// For the table below.
+const fn carries(texture: [f32; 2], bells: [f32; 2]) -> Carries {
+    Carries { texture, bells }
+}
+
 knobs! {
     /// How far the speaker's own scale is used, 0..1: the axis from convention to
     /// speaker that the project is about. Between the ends each note is
@@ -251,6 +292,8 @@ knobs! {
                 of this voice puts them.",
         group: Group::Harmony,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: None,
         primary: true,
     }
 
@@ -266,6 +309,8 @@ knobs! {
                 sound open and plain; all of them, rich and close.",
         group: Group::Harmony,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([0.0, -1.0], [2.0, 2.0])),
         primary: true,
     }
 
@@ -280,6 +325,8 @@ knobs! {
                 gets louder.",
         group: Group::Harmony,
         mappings: CONTINUOUS,
+        scale: Scale::Even,
+        carries: Some(carries([2.5, -1.5], [0.0, 0.0])),
         primary: true,
     }
 
@@ -294,6 +341,8 @@ knobs! {
         about: "How far apart the lowest and the highest tone are, in octaves.",
         group: Group::Harmony,
         mappings: CONTINUOUS,
+        scale: Scale::Even,
+        carries: Some(carries([7.0, 0.5], [0.0, 0.0])),
         primary: true,
     }
 
@@ -308,6 +357,8 @@ knobs! {
         about: "How high it plays: whole octaves below or above the voice.",
         group: Group::Harmony,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: None,
         primary: true,
     }
 
@@ -323,6 +374,8 @@ knobs! {
                 away or in, or shift the weight between its top and its bottom.",
         group: Group::Harmony,
         mappings: CONTINUOUS,
+        scale: Scale::Even,
+        carries: Some(carries([0.0, 0.0], [0.0, 0.0])),
         primary: false,
     }
 
@@ -339,6 +392,8 @@ knobs! {
                 long chords.",
         group: Group::Movement,
         mappings: EVERY,
+        scale: Scale::Ratio,
+        carries: Some(carries([0.0, 14.5], [6.0, 3.0])),
         primary: true,
     }
 
@@ -354,6 +409,8 @@ knobs! {
                 every syllable shows, at the other only whole phrases do.",
         group: Group::Movement,
         mappings: CONTINUOUS,
+        scale: Scale::Root,
+        carries: Some(carries([0.0, -10.0], [0.0, 0.0])),
         primary: true,
     }
 
@@ -368,6 +425,8 @@ knobs! {
         about: "How far the music travels when the vowel changes.",
         group: Group::Movement,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([0.0, 2.0], [8.5, -1.5])),
         primary: false,
     }
 
@@ -383,6 +442,8 @@ knobs! {
         about: "How far the music rises and falls when the voice does, over a phrase.",
         group: Group::Movement,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([2.5, 1.5], [3.5, -1.5])),
         primary: false,
     }
 
@@ -397,6 +458,8 @@ knobs! {
                 rings long enough to hear how it is tuned.",
         group: Group::Movement,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([0.0, -1.0], [-1.0, -1.5])),
         primary: false,
     }
 
@@ -413,6 +476,8 @@ knobs! {
                 in seconds of the voice.",
         group: Group::Movement,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([0.0, 0.0], [0.0, 0.0])),
         primary: false,
     }
 
@@ -427,6 +492,8 @@ knobs! {
         about: "How much a busy mouth brings out the higher tones.",
         group: Group::Movement,
         mappings: CONTINUOUS,
+        scale: Scale::Even,
+        carries: Some(carries([1.0, 1.0], [0.0, 0.0])),
         primary: false,
     }
 
@@ -440,6 +507,8 @@ knobs! {
         about: "How long a struck note rings, in seconds.",
         group: Group::Movement,
         mappings: STRUCK,
+        scale: Scale::Ratio,
+        carries: Some(carries([0.0, 0.0], [1.5, -17.0])),
         primary: true,
     }
 
@@ -455,6 +524,8 @@ knobs! {
                 voice. In the middle it follows the voice.",
         group: Group::Tone,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([5.0, -0.5], [3.5, 0.5])),
         primary: true,
     }
 
@@ -470,6 +541,8 @@ knobs! {
         about: "How much of the breath in the voice goes into the tones.",
         group: Group::Tone,
         mappings: CONTINUOUS,
+        scale: Scale::Even,
+        carries: Some(carries([1.0, 0.0], [0.0, 0.0])),
         primary: true,
     }
 
@@ -483,6 +556,8 @@ knobs! {
         about: "How loud the hiss of the consonants is.",
         group: Group::Tone,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([0.5, 3.0], [1.0, 1.0])),
         primary: false,
     }
 
@@ -496,6 +571,8 @@ knobs! {
         about: "Where it sounds: right beside you, or all around in a hall.",
         group: Group::Tone,
         mappings: EVERY,
+        scale: Scale::Even,
+        carries: Some(carries([0.0, -1.0], [0.0, -7.0])),
         primary: true,
     }
 }

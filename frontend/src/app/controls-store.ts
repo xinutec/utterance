@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from "@angular/core";
 
-import type { Knob, MappingChoice, MoodChoice } from "./models";
+import type { Knob, MappingChoice, MoodChoice, Sheets } from "./models";
 import { RecordingsApi } from "./recordings-api";
 
 /**
@@ -17,6 +17,8 @@ export class ControlsStore {
   readonly moods = signal<readonly MoodChoice[]>([]);
   /** What a part can be to the one it plays over. */
   readonly roles = signal<readonly MoodChoice[]>([]);
+  /** How much the map shows of all there is. */
+  readonly map = signal<Sheets | null>(null);
 
   /** Guards against a second request while the first is still in flight. */
   private asked = false;
@@ -31,6 +33,7 @@ export class ControlsStore {
         this.mappings.set(controls.mappings);
         this.moods.set(controls.moods);
         this.roles.set(controls.roles);
+        this.map.set(controls.map);
       },
       // Allow a later attempt: the backend may simply not have been up yet.
       error: () => {

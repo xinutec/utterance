@@ -8,6 +8,7 @@
 export type { Arrangement } from "./generated/Arrangement";
 export type { Breath } from "./generated/Breath";
 export type { Burst } from "./generated/Burst";
+export type { Carries } from "./generated/Carries";
 export type { CalibrationStep } from "./generated/CalibrationStep";
 export type { Chorus } from "./generated/Chorus";
 export type { Controls } from "./generated/Controls";
@@ -40,6 +41,9 @@ export type { Returns } from "./generated/Returns";
 export type { Role } from "./generated/Role";
 export type { Round } from "./generated/Round";
 export type { ScaleDegree } from "./generated/ScaleDegree";
+export type { Scale } from "./generated/Scale";
+export type { Sheet } from "./generated/Sheet";
+export type { Sheets } from "./generated/Sheets";
 export type { Sketch } from "./generated/Sketch";
 export type { Source } from "./generated/Source";
 export type { SpeakerCorner } from "./generated/SpeakerCorner";

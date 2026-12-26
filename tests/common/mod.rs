@@ -18,6 +18,9 @@ use utterance::config::Config;
 use utterance::routes;
 use utterance::state::AppState;
 use utterance::store::Store;
+use utterance_analysis::voiceprint::Voiceprint;
+use utterance_analysis::{analyse_wav, speaker};
+use utterance_mapping::voice::Voice;
 
 /// Samples a second of every recording here.
 const RATE: u32 = 16_000;
@@ -272,4 +275,20 @@ pub fn wav_as(samples: &[f32], rate: u32, channels: u16) -> Vec<u8> {
     }
     writer.finalize().expect("a file");
     buffer.into_inner()
+}
+
+/// A take of something like speech and the voice it gives.
+pub fn speaking() -> (Voiceprint, Voice) {
+    let vp = analyse_wav(&talking(8.0)).expect("a take");
+    let profile = speaker::profile(&[&vp]);
+    let voice = Voice::from_calibration(
+        &vp.partials,
+        &[&vp.partials],
+        2.0,
+        profile.vowel_space.expect("a vowel space"),
+        profile.brightness,
+        profile.f0.expect("a pitch").median_hz,
+    )
+    .expect("a voice");
+    (vp, voice)
 }

@@ -123,15 +123,15 @@ const VOICE: VoiceSummary = {
  */
 const CONTROLS: Controls = {
   knobs: [
-    { name: "bind", label: "Tuning", ends: ["Piano", "Voice"], min: 0, max: 1, step: 0.05, unit: "%", default: 1, about: "Where the notes sit: on the piano's twelve, or exactly where the sound of this voice puts them.", group: "harmony", mappings: ["field", "tonnetz", "notes"], primary: true },
-    { name: "voices", label: "Voices", ends: ["One", "Twelve"], min: 1, max: 12, step: 1, unit: "", default: 5, about: "How many tones sound at once.", group: "harmony", mappings: ["field", "tonnetz"], primary: true },
-    { name: "voicing", label: "Lips", ends: ["Unheard", "Heard"], min: 0, max: 1, step: 0.05, unit: "%", default: 0.5, about: "How much rounded or spread lips show in the chord.", group: "harmony", mappings: ["field", "tonnetz"], primary: false },
-    { name: "pace", label: "Pace", ends: ["Slow", "Fast"], min: 0.2, max: 2, step: 0.05, unit: "×", default: 1, about: "How fast it goes by, against the voice.", group: "movement", mappings: ["field", "tonnetz", "notes"], primary: true },
-    { name: "smooth", label: "Smoothness", ends: ["Syllables", "Phrases"], min: 0, max: 2, step: 0.05, unit: "s", default: 0.15, about: "How much of the voice's quick movement is smoothed over.", group: "movement", mappings: ["field", "tonnetz"], primary: true },
-    { name: "reach", label: "Follow the vowels", ends: ["Still", "Far"], min: 0, max: 3, step: 0.05, unit: "×", default: 1, about: "How far the music travels when the vowel changes.", group: "movement", mappings: ["field", "tonnetz", "notes"], primary: false },
-    { name: "ring", label: "Ring", ends: ["Short", "Long"], min: 0.2, max: 8, step: 0.1, unit: "s", default: 2.5, about: "How long a struck note rings.", group: "movement", mappings: ["notes"], primary: true },
-    { name: "tone", label: "Brightness", ends: ["Dark", "Bright"], min: -1, max: 1, step: 0.05, unit: "%", default: 0, about: "Darker or brighter, between the darkest and the brightest vowel of this voice.", group: "tone", mappings: ["field", "tonnetz", "notes"], primary: true },
-    { name: "consonants", label: "Consonants", ends: ["None", "Loud"], min: 0, max: 2, step: 0.05, unit: "×", default: 1, about: "How loud the hiss of the consonants is.", group: "tone", mappings: ["field", "tonnetz", "notes"], primary: false },
+    { name: "bind", label: "Tuning", ends: ["Piano", "Voice"], min: 0, max: 1, step: 0.05, unit: "%", default: 1, about: "Where the notes sit: on the piano's twelve, or exactly where the sound of this voice puts them.", group: "harmony", mappings: ["field", "tonnetz", "notes"], scale: "even", carries: null, primary: true },
+    { name: "voices", label: "Voices", ends: ["One", "Twelve"], min: 1, max: 12, step: 1, unit: "", default: 5, about: "How many tones sound at once.", group: "harmony", mappings: ["field", "tonnetz"], scale: "even", carries: { texture: [2.2, -1], bells: [0, 0] }, primary: true },
+    { name: "voicing", label: "Lips", ends: ["Unheard", "Heard"], min: 0, max: 1, step: 0.05, unit: "%", default: 0.5, about: "How much rounded or spread lips show in the chord.", group: "harmony", mappings: ["field", "tonnetz"], scale: "even", carries: { texture: [0, 0], bells: [0, 0] }, primary: false },
+    { name: "pace", label: "Pace", ends: ["Slow", "Fast"], min: 0.2, max: 2, step: 0.05, unit: "×", default: 1, about: "How fast it goes by, against the voice.", group: "movement", mappings: ["field", "tonnetz", "notes"], scale: "ratio", carries: { texture: [0, 8], bells: [6, 1] }, primary: true },
+    { name: "smooth", label: "Smoothness", ends: ["Syllables", "Phrases"], min: 0, max: 2, step: 0.05, unit: "s", default: 0.15, about: "How much of the voice's quick movement is smoothed over.", group: "movement", mappings: ["field", "tonnetz"], scale: "root", carries: { texture: [0, -6.5], bells: [0, 0] }, primary: true },
+    { name: "reach", label: "Follow the vowels", ends: ["Still", "Far"], min: 0, max: 3, step: 0.05, unit: "×", default: 1, about: "How far the music travels when the vowel changes.", group: "movement", mappings: ["field", "tonnetz", "notes"], scale: "even", carries: { texture: [0.5, 1], bells: [8.5, -2] }, primary: false },
+    { name: "ring", label: "Ring", ends: ["Short", "Long"], min: 0.2, max: 8, step: 0.1, unit: "s", default: 2.5, about: "How long a struck note rings.", group: "movement", mappings: ["notes"], scale: "ratio", carries: { texture: [0, 0], bells: [1, -16] }, primary: true },
+    { name: "tone", label: "Brightness", ends: ["Dark", "Bright"], min: -1, max: 1, step: 0.05, unit: "%", default: 0, about: "Darker or brighter, between the darkest and the brightest vowel of this voice.", group: "tone", mappings: ["field", "tonnetz", "notes"], scale: "even", carries: { texture: [5.5, -1], bells: [3.5, 0] }, primary: true },
+    { name: "consonants", label: "Consonants", ends: ["None", "Loud"], min: 0, max: 2, step: 0.05, unit: "×", default: 1, about: "How loud the hiss of the consonants is.", group: "tone", mappings: ["field", "tonnetz", "notes"], scale: "even", carries: { texture: [0.5, 2.5], bells: [1, 1.5] }, primary: false },
   ],
   mappings: [
     { name: "field", label: "Flow", makes: "texture", about: "The tones slide with the voice and never stop." },
@@ -149,7 +149,17 @@ const CONTROLS: Controls = {
     { name: "High choir", about: "More voices, an octave above", settings: "mapping=tonnetz&voices=4" },
     { name: "Bass", about: "Two low voices, an octave below", settings: "mapping=field&voices=2" },
   ],
+  map: {
+    texture: { middle: [4.4, 3], half: [3.5, 6] },
+    bells: { middle: [9.9, -11], half: [6, 8] },
+  },
 };
+
+/** The same with the whole of the real table, as `cargo test --test map` writes it down. */
+const real = JSON.parse(readFileSync("../tests/map.json", "utf8")) as Pick<Controls, "knobs" | "moods"> & {
+  sheets: Controls["map"];
+};
+export const WHOLE_TABLE: Controls = { ...CONTROLS, knobs: real.knobs, moods: real.moods, map: real.sheets };
 
 /** Seconds of music a take makes at its own pace: the one a page is about, and any other. */
 const FIRST_S = 24;
@@ -314,9 +324,17 @@ export const test = base.extend({
   ],
   page: async ({ page }, use) => {
     const missed: string[] = [];
+    const broken: string[] = [];
+    page.on("pageerror", (error) => broken.push(error.message));
+    page.on("console", (message) => {
+      // A request refused is said there as well, and some tests refuse them.
+      const refused = message.text().startsWith("Failed to load resource");
+      if (message.type() === "error" && !refused) broken.push(message.text());
+    });
     await backend(page, (path) => missed.push(path));
     await use(page);
     expect(missed, "the page asked for something the mocks do not answer").toEqual([]);
+    expect(broken, "something in the page went wrong, seen or not").toEqual([]);
   },
 });
 

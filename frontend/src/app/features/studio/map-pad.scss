@@ -1,0 +1,205 @@
+:host {
+  display: block;
+  min-width: 0;
+  height: clamp(17rem, 40dvh, 26rem);
+}
+
+.land {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  // Lit from within, whatever the page is, as the stage is.
+  color-scheme: dark;
+  color: rgb(255 255 255 / 0.92); // dev-lint: allow-hardcoded-color the map has its own light, in both themes
+}
+
+.ground {
+  display: block;
+  width: 100%;
+  height: 100%;
+  // What the names are measured in.
+  font: 500 0.8125rem Roboto, sans-serif;
+  cursor: crosshair;
+}
+
+.whole {
+  border-radius: 0;
+
+  .ground {
+    touch-action: none;
+  }
+}
+
+.edge {
+  position: absolute;
+  font: var(--mat-sys-label-small);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  pointer-events: none;
+
+  &.top {
+    top: 0.375rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  &.bottom {
+    bottom: 0.375rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  &.left {
+    top: 50%;
+    left: 0.375rem;
+    transform: translateY(-50%) rotate(180deg);
+    writing-mode: vertical-rl;
+  }
+
+  &.right {
+    top: 50%;
+    right: 0.375rem;
+    transform: translateY(-50%);
+    writing-mode: vertical-rl;
+  }
+}
+
+.places {
+  position: absolute;
+  inset: var(--margin);
+  pointer-events: none;
+}
+
+.way {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+
+  line {
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-dasharray: 2 5;
+    stroke-linecap: round;
+  }
+
+  circle {
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+  }
+}
+
+.mark,
+.dot {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(-50%, 50%);
+}
+
+.mark {
+  --gap: 0.5rem;
+
+  width: 2rem;
+  height: 2rem;
+
+  // With the dot of a part on it the name moves out of the way, or with the ring.
+  &.here {
+    --gap: 1.375rem;
+  }
+
+  &.ringed {
+    --gap: 0.875rem;
+  }
+
+  &.other {
+    opacity: 0.55;
+  }
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 50%;
+    width: 6px;
+    height: 6px;
+    margin: -3px;
+    border-radius: 50%;
+    background: currentcolor;
+  }
+
+  .name {
+    position: absolute;
+    font: 500 0.8125rem Roboto, sans-serif;
+    text-shadow: 0 0 2px rgb(10 9 28), 0 0 4px rgb(10 9 28), 0 0 8px rgb(10 9 28); // dev-lint: allow-hardcoded-color the night behind it
+    white-space: nowrap;
+
+    &.right {
+      top: 50%;
+      left: calc(50% + var(--gap));
+      transform: translateY(-50%);
+    }
+
+    &.left {
+      top: 50%;
+      right: calc(50% + var(--gap));
+      transform: translateY(-50%);
+    }
+
+    &.above {
+      bottom: calc(50% + var(--gap));
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    &.below {
+      top: calc(50% + var(--gap));
+      left: 50%;
+      transform: translateX(-50%);
+    }
+  }
+}
+
+.dot {
+  width: 3rem;
+  height: 3rem;
+  cursor: grab;
+  // Pulled anywhere it moves the sound. The ground beside it still scrolls the page.
+  touch-action: none;
+  // It glides to a mood, and stays under a finger.
+  transition: left 250ms ease-out, bottom 250ms ease-out;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0.875rem;
+    border-radius: 50%;
+    background: var(--part);
+    box-shadow: 0 0 10px 2px var(--part);
+  }
+
+  &.shaped {
+    z-index: 1;
+
+    &::before {
+      inset: 0.625rem;
+      border: 3px solid #fff; // dev-lint: allow-hardcoded-color as white as the present on the stage
+      box-shadow: 0 0 22px 6px var(--part);
+    }
+  }
+
+  &.held {
+    cursor: grabbing;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}

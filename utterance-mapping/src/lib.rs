@@ -23,6 +23,7 @@ pub mod consonants;
 pub mod dissonance;
 pub mod field;
 pub mod lattice;
+pub mod map;
 pub mod mapping;
 pub mod moods;
 pub mod notes;

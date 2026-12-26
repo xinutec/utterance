@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use utterance_analysis::stats::median;
 use utterance_hearing::audio::Audio;
 use utterance_hearing::compare::{Verdict, compare, listen};
+use utterance_mapping::map::{SHEETS, Sheets};
 use utterance_mapping::mapping::{Mapping, Material};
 use utterance_mapping::moods::{MOODS, Mood, ROLES};
 use utterance_mapping::params::{KNOBS, Knob, Params, bind_scale};
@@ -59,6 +60,8 @@ pub struct Controls {
     pub moods: Vec<MoodChoice>,
     /// What a part can be to the one it plays over.
     pub roles: Vec<MoodChoice>,
+    /// How much of what the knobs carry a sound through fits on the map.
+    pub map: Sheets,
 }
 
 impl From<&Mood> for MoodChoice {
@@ -88,6 +91,7 @@ pub async fn controls() -> Json<Controls> {
             .collect(),
         moods: MOODS.iter().map(MoodChoice::from).collect(),
         roles: ROLES.iter().map(MoodChoice::from).collect(),
+        map: SHEETS,
     })
 }
 

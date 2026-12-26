@@ -4,15 +4,19 @@ import {
   expectCleanLayout,
   expectNoOccludedControls,
   expectNoStarvedText,
+  swipeUp,
 } from "@xinutec/ui-harness";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import type { Kept, Part, RecordingMeta } from "../src/app/models";
-import { OTHER, STUDIO, TAKE, expect, part, refuse, test } from "./mocks";
+import { OTHER, STUDIO, TAKE, WHOLE_TABLE, expect, part, refuse, test } from "./mocks";
 
 /** The address says what is playing: these settings, a moment after they are chosen. */
 const expectSettings = (page: Page, settings: string): Promise<void> =>
   expect.poll(() => decodeURIComponent(new URL(page.url()).search)).toBe(settings);
+
+/** The dot of a part lies on the mood it is playing, whose name is beside it. */
+const UNDER_A_DOT = [".mark"];
 
 const knob = (page: Page, name: string) => page.getByRole("slider", { name, exact: true });
 
@@ -127,9 +131,9 @@ test("every control lays out cleanly, with somewhere to scroll from", async ({ p
   await page.getByRole("button", { name: "Tuning", exact: true }).click();
   await expect(page.getByText("Where the notes sit")).toBeVisible();
 
-  await expectCleanLayout(page, testInfo, { allow: [".moods"] });
+  await expectCleanLayout(page, testInfo);
   await expectNoStarvedText(page, testInfo);
-  await expectNoOccludedControls(page, testInfo);
+  await expectNoOccludedControls(page, testInfo, undefined, UNDER_A_DOT);
 
   // A slider takes its value where a finger lands, before anybody knows it was a
   // scroll, so there has to be a strip beside every one for a thumb to use.
@@ -233,7 +237,7 @@ test("a voice that has no chords says so, and another way still plays", async ({
   await page.route(/\/part\?.*tonnetz/, (r) => refuse(r, 422, { code: "unplayable", message }));
   await page.goto(STUDIO);
   await expect(page.getByRole("alert")).toContainText("one clear interval");
-  await expectCleanLayout(page, testInfo, { allow: [".moods"] });
+  await expectCleanLayout(page, testInfo);
 
   await page.getByRole("button", { name: /^Slow tide/ }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -268,10 +272,10 @@ const lit = (page: Page, selector: string): Promise<number[]> =>
     }),
   );
 
-test("the music is drawn, on the stage and on every mood", async ({ page }) => {
+test("the music is drawn, and the ground of the map", async ({ page }) => {
   await page.goto(STUDIO);
   await expect(page.getByRole("button", { name: "Play" })).toBeEnabled();
-  for (const selector of ["app-stage .picture", "app-stage .overview", "app-mood-picture canvas"]) {
+  for (const selector of ["app-stage .picture", "app-stage .overview", "app-map-pad .ground"]) {
     await expect
       .poll(async () => Math.min(...(await lit(page, selector))), { message: selector })
       .toBeGreaterThan(0.01);
@@ -286,7 +290,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.locator("app-vowel-space canvas").waitFor();
     await expectCanvasLegible(page, testInfo, "app-measured canvas");
     await expectCanvasLegible(page, testInfo, "app-wheel canvas");
-    await expectCleanLayout(page, testInfo, { allow: [".moods"] });
+    await expectCleanLayout(page, testInfo);
     // This speaker's own vowels, for somebody who came by a link and not through the list.
     await expect(page.getByText("Typical adult positions")).toHaveCount(0);
   });
@@ -305,6 +309,156 @@ test("a chart is drawn again when the colours of the page change", async ({ page
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(pixels).not.toBe(light);
   await expectCanvasLegible(page, testInfo, "app-voiceprint-chart canvas");
+});
+
+/** Pull something to a place on the map, as shares of the way across it and up. */
+async function pull(what: Locator, [right, up]: readonly [number, number]): Promise<void> {
+  const page = what.page();
+  // Which waits for it to lie still.
+  await what.hover();
+  const map = await page.locator("app-map-pad .places").last().boundingBox();
+  if (!map) throw new Error("there is no map");
+  await page.mouse.down();
+  await page.mouse.move(map.x + right * map.width, map.y + (1 - up) * map.height, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** Where on the map a part is said to be, in words for somebody who cannot see it. */
+const dot = (page: Page, name: string) => page.locator("app-map-pad").getByRole("button", { name: new RegExp(`^${name}:`) });
+
+test.describe("the map", () => {
+  test("a dot is pulled to where it should sound like, and the sliders go along", async ({ page }) => {
+    await page.goto(STUDIO);
+    await expect(page.getByText("Choir: chords that breathe with the voice")).toBeVisible();
+    await expect(page.locator("app-map-pad .way")).toHaveCount(0);
+
+    const asked = page.waitForRequest(/\/part\?.*pace=/);
+    await pull(page.locator("app-map-pad .dot"), [0.9, 0.85]);
+    await asked;
+    await expect(dot(page, TAKE.label)).toHaveAccessibleName(/90% bright, 85% lively/);
+    // Up is quicker, and to the right brighter.
+    await expect.poll(async () => Number(await knob(page, "Pace").inputValue())).toBeGreaterThan(1);
+    expect(Number(await knob(page, "Brightness").inputValue())).toBeGreaterThan(0);
+    await expect(page.getByText(/^(Between|By) /)).toBeVisible();
+    // Where it came from is still to be seen, and one step away however far it went.
+    await expect(page.locator("app-map-pad .way")).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expectSettings(page, "?mapping=tonnetz&voices=7");
+    await expect(page.locator("app-map-pad .way")).toHaveCount(0);
+  });
+
+  test("the address keeps up with a finger, and is not written at every move of it", async ({ page }) => {
+    // Written more often than some ten times a second, a browser lets go of it.
+    await page.addInitScript(() => {
+      const write = history.replaceState.bind(history);
+      history.replaceState = (...args): void => {
+        document.documentElement.dataset["wrote"] = String(1 + Number(document.documentElement.dataset["wrote"] ?? 0));
+        write(...args);
+      };
+    });
+    const wrote = async (): Promise<number> => Number(await page.locator("html").getAttribute("data-wrote"));
+    await page.goto(STUDIO);
+    await expectSettings(page, "?mapping=tonnetz&voices=7");
+    const [own, map] = [page.locator("app-map-pad .dot"), await page.locator("app-map-pad .places").boundingBox()];
+    if (!map) throw new Error("there is no map");
+    await own.hover();
+    await page.mouse.down();
+    const [before, start] = [await wrote(), Date.now()];
+    for (let i = 0; i < 60; i++) await page.mouse.move(map.x + map.width * (0.2 + i / 100), map.y + map.height / 2);
+    const seconds = (Date.now() - start) / 1000;
+    expect((await wrote()) - before).toBeLessThan(2 + 3 * seconds);
+    await page.mouse.move(map.x, map.y + map.height);
+    await page.mouse.up();
+    await expect(own).toHaveAccessibleName(/ 0% bright, 0% lively/);
+    const slow = await knob(page, "Pace").inputValue();
+    await expect.poll(() => new URL(page.url()).searchParams.get("pace")).toBe(slow);
+  });
+
+  test("a slider moves the dot", async ({ page }) => {
+    await page.goto(STUDIO);
+    const place = async (): Promise<string> => (await dot(page, TAKE.label).getAttribute("aria-label")) ?? "";
+    await expect.poll(place).toContain("bright");
+    const before = await place();
+    await knob(page, "Brightness").press("End");
+    await expect.poll(place).not.toBe(before);
+    const [was, is] = [before, await place()].map((words) => Number(/(\d+)% bright/.exec(words)?.[1]));
+    expect(is).toBeGreaterThan(was ?? 100);
+  });
+
+  test("a finger beside the dot scrolls the page, and one on it moves the sound", async ({ page }) => {
+    await page.goto(STUDIO);
+    await expect(page.getByRole("button", { name: "Play" })).toBeEnabled();
+    const scrolled = (): Promise<number> => page.evaluate(() => window.scrollY);
+    const own = page.locator("app-map-pad .dot");
+    await own.hover();
+    const [land, puck] = [await page.locator("app-map-pad .land").boundingBox(), await own.boundingBox()];
+    if (!land || !puck) throw new Error("no map");
+    await swipeUp(page, { x: puck.x + 24, from: puck.y + 24, to: puck.y - 60 });
+    await expect.poll(() => page.url()).toContain("pace=");
+    expect(await scrolled()).toBe(0);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await swipeUp(page, { x: land.x + 30, from: land.y + 200, to: land.y });
+    await expect.poll(scrolled).toBeGreaterThan(50);
+    await expectSettings(page, "?mapping=tonnetz&voices=7");
+  });
+
+  for (const width of [412, 360]) {
+    test(`every mood there is can be picked by its name at ${width}`, async ({ page }, testInfo) => {
+      await page.route("**/api/controls", (r) => r.fulfill({ json: WHOLE_TABLE }));
+      await page.setViewportSize({ width, height: 915 });
+      await page.goto(STUDIO);
+      // None lies on another, nor on the edge, and none under the dot.
+      const clean = async (root: string): Promise<void> => {
+        const names = page.locator(`${root} .name`);
+        await expect(names).toHaveCount(WHOLE_TABLE.moods.length);
+        await expectCleanLayout(page, testInfo, { root });
+        const covered = await names.evaluateAll((all) =>
+          all.flatMap((name) => {
+            const { left, top, width: wide, height } = name.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + wide / 2, top + height / 2);
+            return hit === name ? [] : [name.textContent];
+          }),
+        );
+        expect(covered).toEqual([]);
+      };
+      await clean("app-landscape app-map-pad");
+      const last = WHOLE_TABLE.moods.at(-1)?.name ?? "";
+      const mood = page.locator("app-landscape").getByRole("button", { name: last, exact: true });
+      await mood.locator(".name").click();
+      await expect(mood).toHaveAttribute("aria-pressed", "true");
+
+      await page.getByRole("button", { name: "Fill the screen with it" }).click();
+      await page.getByRole("button", { name: "Move the sound with a finger" }).click();
+      await clean("app-theatre app-map-pad");
+    });
+  }
+
+  test("the arrow keys move it as well", async ({ page }) => {
+    await page.goto(STUDIO);
+    const own = dot(page, TAKE.label);
+    await own.press("Shift+ArrowUp");
+    await own.press("Shift+ArrowUp");
+    await expect.poll(async () => Number(await knob(page, "Pace").inputValue())).toBeGreaterThan(1);
+  });
+
+  test("with the screen to itself, a finger anywhere on it is enough", async ({ page }, testInfo) => {
+    await page.goto(STUDIO);
+    await page.getByRole("button", { name: "Fill the screen with it" }).click();
+    const theatre = page.locator("app-theatre");
+    await expect(theatre.locator("app-map-pad")).toHaveCount(0);
+    await theatre.getByRole("button", { name: "Move the sound with a finger" }).click();
+    await expect(theatre.locator("app-map-pad .ground")).toHaveCSS("touch-action", "none");
+    await expectCleanLayout(page, testInfo, { root: "app-theatre" });
+    // Beside the dot, which comes along under it.
+    const places = await theatre.locator(".places").boundingBox();
+    if (!places) throw new Error("there is no map");
+    const up = (share: number): number => places.y + (1 - share) * places.height;
+    await swipeUp(page, { x: places.x + 0.2 * places.width, from: up(0.3), to: up(0.9) });
+    await expect(theatre.locator(".dot")).toHaveAccessibleName(/20% bright, 90% lively/);
+    await page.setViewportSize({ width: 780, height: 360 });
+    await expectCleanLayout(page, testInfo, { root: "app-theatre" });
+  });
 });
 
 /** The parts there are, by name, once there is more than one. */
@@ -396,6 +550,41 @@ test("the recordings of all the parts can be heard under the music", async ({ pa
   await Promise.all(heard);
 });
 
+test("every part is a dot of its own, and the one pulled is the one shaped", async ({ page }) => {
+  await page.goto(LAYERED);
+  await expect(page.locator("app-map-pad .dot")).toHaveCount(2);
+  await pull(page.locator("app-map-pad .dot:not(.shaped)"), [0.15, 0.2]);
+  await expect(dot(page, "humming")).toHaveAccessibleName(/15% bright, 20% lively/);
+  await expect(row(page, "humming").getByRole("button", { pressed: true })).toHaveText(/humming/);
+  // Down there bells ring long. The first part has not changed.
+  await expect.poll(async () => Number(await knob(page, "Ring").inputValue())).toBeGreaterThan(3.5);
+  await expect.poll(() => new URL(page.url()).searchParams.get("pace")).toBeNull();
+});
+
+test("a second finger does not take the dot from under the first", async ({ page }) => {
+  await page.goto(LAYERED);
+  const [first, second] = [page.locator("app-map-pad .dot").nth(0), page.locator("app-map-pad .dot").nth(1)];
+  await first.hover();
+  await second.hover();
+  const [a, b, map] = [await first.boundingBox(), await second.boundingBox(), await page.locator("app-map-pad .places").boundingBox()];
+  if (!a || !b || !map) throw new Error("there is no map");
+  const one = { x: a.x + a.width / 2, y: a.y + a.height / 2, id: 1 };
+  const two = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 2 };
+  const there = { x: map.x + 0.9 * map.width, y: map.y + 0.1 * map.height, id: 1 };
+  const touch = await page.context().newCDPSession(page);
+  const before = await second.getAttribute("aria-label");
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [one] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [one, two] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [there, two] });
+  await expect(first).toHaveAccessibleName(/90% bright, 90% lively/);
+  await expect(second).toHaveAccessibleName(before ?? "");
+  // And goes on when the other is lifted, which is a finger that is there no longer.
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [there] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...there, x: map.x + 0.5 * map.width }] });
+  await expect(first).toHaveAccessibleName(/50% bright, 90% lively/);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+});
+
 test("a part can be muted, timed and taken out, and all of it taken back", async ({ page }, testInfo) => {
   // Tall enough to have all of it in view: what is off the screen is not checked.
   await page.setViewportSize({ width: 390, height: 2600 });
@@ -410,8 +599,8 @@ test("a part can be muted, timed and taken out, and all of it taken back", async
   await expect(bells).toContainText("1:58");
   // Or the bubble over its thumb lies across what is above it.
   await knob(page, "Joins in").blur();
-  await expectCleanLayout(page, testInfo, { allow: [".moods"] });
-  await expectNoOccludedControls(page, testInfo);
+  await expectCleanLayout(page, testInfo);
+  await expectNoOccludedControls(page, testInfo, undefined, UNDER_A_DOT);
 
   await bells.getByRole("button", { name: "Take out humming" }).click();
   await expect(bells).toHaveCount(0);
@@ -470,7 +659,7 @@ test("every part has a lane of its own, and a phone has room for eight", async (
   await page.goto(`${STUDIO}?mapping=tonnetz&rounds=5&part=${more.join("&part=")}`);
   await expect(page.locator("app-parts .part")).toHaveCount(8);
   await expect(page.getByRole("button", { name: "Add a take" })).toBeDisabled();
-  await expectCleanLayout(page, testInfo, { allow: [".moods"] });
+  await expectCleanLayout(page, testInfo);
   const tall = await page.locator("app-stage .overview").evaluate((el) => el.clientHeight);
   expect(tall / 8).toBeGreaterThan(12);
 });

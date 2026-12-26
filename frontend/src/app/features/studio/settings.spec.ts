@@ -31,6 +31,8 @@ const knob = (name: KnobName, value: number, rest: Partial<Knob> = {}): Knob => 
   about: "",
   group: "harmony",
   mappings: ["field", "tonnetz", "notes"],
+  scale: "even",
+  carries: null,
   primary: true,
   ...rest,
 });

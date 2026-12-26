@@ -6,7 +6,7 @@ import { MatSliderModule } from "@angular/material/slider";
 import type { Knob } from "../../models";
 
 /** Something that can be turned: a knob of the backend's, or anything else that has as much to say. */
-export type Dial = Omit<Knob, "name" | "group" | "mappings" | "primary">;
+export type Dial = Pick<Knob, "label" | "ends" | "min" | "max" | "step" | "unit" | "default" | "about">;
 
 /**
  * One slider: what it is called, what each end sounds like, and where it stands.

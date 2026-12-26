@@ -3,12 +3,16 @@
 //! A wall of sliders is a set of things to get wrong, and the interesting sounds are
 //! several of them moved at once. Beside the knobs, because a mood is nothing but
 //! where to put them.
+//!
+//! They are also the landmarks of the map ([`crate::map`]), and what lies between them is
+//! a blend of them. So there has to be one in every corner, or a corner has no character.
 
 use crate::mapping::Mapping::{self, Field, Notes, Tonnetz};
 use crate::params::KnobName::{
     self, AIR, ARTICULATION, BIND, CONSONANTS, DRIFT, HEIGHT, HOLD, NOTES, PACE, REACH, RING,
     SETTLE, SMOOTH, SPACE, SPREAD, TONE, VOICES,
 };
+use crate::params::Params;
 
 /// Settings that go together.
 #[derive(Clone, Copy, Debug)]
@@ -22,6 +26,13 @@ pub struct Mood {
 }
 
 impl Mood {
+    /// Every knob, the ones it moves and the rest.
+    pub fn params(&self) -> Params {
+        let start = Params::default();
+        let moved = self.knobs.iter();
+        moved.fold(start, |params, (knob, to)| params.with(*knob, *to))
+    }
+
     /// The settings as a render's query string, which is how a page holds them.
     pub fn settings(&self) -> String {
         let mappings: Vec<&str> = self.mappings.iter().map(|m| m.name()).collect();
@@ -162,14 +173,95 @@ pub const MOODS: &[Mood] = &[
     },
     Mood {
         name: "On the piano",
-        about: "The same chords, in everybody's tuning",
+        about: "Bright chords, in everybody's tuning",
         mappings: &[Tonnetz],
         knobs: &[
             (BIND, 0.0),
             (VOICES, 6.0),
-            (SPREAD, 2.5),
+            (SPREAD, 3.0),
             (SMOOTH, 0.3),
+            (TONE, 0.3),
             (CONSONANTS, 0.3),
+        ],
+    },
+    Mood {
+        name: "Dawn",
+        about: "High and wide, and hardly moving",
+        mappings: &[Field],
+        knobs: &[
+            (VOICES, 8.0),
+            (SPREAD, 3.5),
+            (PACE, 0.4),
+            (SMOOTH, 1.0),
+            (HOLD, 0.5),
+            (TONE, 0.5),
+            (AIR, 0.5),
+            (CONSONANTS, 0.1),
+            (SPACE, 0.8),
+        ],
+    },
+    Mood {
+        name: "Swallows",
+        about: "Quick and high, and never still",
+        mappings: &[Field],
+        knobs: &[
+            (NOTES, 8.0),
+            (SPREAD, 3.0),
+            (PACE, 1.2),
+            (SMOOTH, 0.0),
+            (REACH, 1.8),
+            (DRIFT, 0.5),
+            (ARTICULATION, 1.0),
+            (TONE, 0.4),
+            (CONSONANTS, 0.6),
+            (SPACE, 0.2),
+        ],
+    },
+    Mood {
+        name: "Embers",
+        about: "Low and close, crackling",
+        mappings: &[Tonnetz],
+        knobs: &[
+            (NOTES, 5.0),
+            (VOICES, 3.0),
+            (SPREAD, 1.0),
+            (SMOOTH, 0.0),
+            (HOLD, 0.1),
+            (SETTLE, 0.02),
+            (ARTICULATION, 1.0),
+            (TONE, -0.5),
+            (AIR, 0.5),
+            (CONSONANTS, 1.2),
+            (SPACE, 0.1),
+        ],
+    },
+    Mood {
+        name: "Rain",
+        about: "Bells, short and bright and many",
+        mappings: &[Notes],
+        knobs: &[
+            (NOTES, 8.0),
+            (PACE, 1.4),
+            (REACH, 2.0),
+            (HOLD, 0.1),
+            (RING, 0.5),
+            (TONE, 0.4),
+            (CONSONANTS, 0.3),
+            (SPACE, 0.2),
+        ],
+    },
+    Mood {
+        name: "Gongs",
+        about: "Bells, low and slow and long",
+        mappings: &[Notes],
+        knobs: &[
+            (NOTES, 4.0),
+            (PACE, 0.4),
+            (REACH, 0.5),
+            (RING, 7.0),
+            (TONE, -0.6),
+            (CONSONANTS, 0.0),
+            (SPACE, 0.6),
         ],
     },
 ];

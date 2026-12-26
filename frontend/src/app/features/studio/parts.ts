@@ -20,7 +20,7 @@ import { clock } from "../../shared/clock.pipe";
 import { JoinSheet, type Joining } from "./join-sheet";
 import { type Dial, KnobRow } from "./knob-row";
 import { colourOf } from "./look";
-import { type Joined, type PartSettings, mostRounds, parts } from "./settings";
+import { type Joined, type Manner, type PartSettings, mostRounds, parts } from "./settings";
 import { StudioState } from "./studio-state";
 
 /** Rounds worth offering: there may be more, from a long part over a short one. */
@@ -39,6 +39,16 @@ interface Row {
   readonly part: PartSettings;
   /** What the first part has no need of. */
   readonly joined: Joined | null;
+  /** What it is to the first, unless it has become something else. */
+  readonly role: Role | undefined;
+}
+
+/** What a part can be to the one it plays over. */
+interface Role {
+  readonly name: string;
+  readonly manner: Manner;
+  /** As written, which says whether a part is that. */
+  readonly query: string;
 }
 
 /** The parts of the piece, one of them being shaped, and ways to have another. */
@@ -64,6 +74,13 @@ export class Parts {
   /** Seconds in a round of the first part, once there is music. */
   private readonly roundS = computed(() => this.state.music()?.[0].part.roundS ?? 0);
 
+  readonly roles = computed<readonly Role[]>(() =>
+    this.controls.roles().map(({ name, settings }) => {
+      const manner = this.state.read(settings);
+      return { name, manner, query: this.state.writeManner(manner) };
+    }),
+  );
+
   readonly rows = computed<readonly Row[]>(() => {
     const { over } = this.state.settings();
     return parts(this.state.settings()).map((part, which) => {
@@ -76,6 +93,7 @@ export class Parts {
         colour: colourOf(which),
         part,
         joined,
+        role: this.roles().find(({ query }) => query === this.state.writeManner(part)),
       };
     });
   });

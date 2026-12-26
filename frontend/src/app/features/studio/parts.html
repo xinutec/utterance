@@ -42,7 +42,18 @@
               (turned)="state.start(row.which, $event)"
             />
             <mat-button-toggle-group
-              class="returns"
+              class="choice"
+              hideSingleSelectionIndicator
+              aria-label="What it is to the first"
+              [value]="row.role"
+              (change)="state.pickUp($event.value.manner)"
+            >
+              @for (role of roles(); track role.name) {
+                <mat-button-toggle [value]="role">{{ role.name }}</mat-button-toggle>
+              }
+            </mat-button-toggle-group>
+            <mat-button-toggle-group
+              class="choice"
               hideSingleSelectionIndicator
               aria-label="When it comes back"
               [value]="joined.returns"

@@ -1,6 +1,6 @@
 import { Clipboard } from "@angular/cdk/clipboard";
 import { Location } from "@angular/common";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { takeUntilDestroyed, toObservable } from "@angular/core/rxjs-interop";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -19,6 +19,7 @@ import { MatIconModule } from "@angular/material/icon";
 import { MatMenuModule } from "@angular/material/menu";
 import { NavigationEnd, NavigationSkipped, Router, RouterLink } from "@angular/router";
 import { Dialogs, ScaffoldActions, scaffoldTitle } from "@xinutec/ui-scaffold";
+import { filter, throttleTime } from "rxjs";
 
 import { Player } from "../../audio/player";
 import { ControlsStore } from "../../controls-store";
@@ -28,13 +29,19 @@ import { Feedback } from "../../shared/feedback";
 import { NameDialog, type NameAsked } from "../../shared/name-dialog";
 import { Controls } from "./controls";
 import { Measured } from "./measured";
+import { Landscape } from "./landscape";
 import { colourOf } from "./look";
-import { Moods } from "./moods";
 import { Parts } from "./parts";
 import { Stage } from "./stage";
 import { StudioState } from "./studio-state";
 import { THEATRE, Theatre } from "./theatre";
 import { Transport } from "./transport";
+
+/**
+ * How often the address is written at most, while a hand is moving. Written at every
+ * move, a browser stops listening for a while, and the address is left behind.
+ */
+const ADDRESS_MS = 500;
 
 /** One take as an instrument: the music it makes, playing while it is shaped. */
 @Component({
@@ -45,12 +52,12 @@ import { Transport } from "./transport";
   host: { "(document:keydown.space)": "space($event)" },
   imports: [
     Controls,
+    Landscape,
     MatButtonModule,
     MatExpansionModule,
     MatIconModule,
     MatMenuModule,
     Measured,
-    Moods,
     Parts,
     RouterLink,
     ScaffoldActions,
@@ -103,10 +110,17 @@ export class Studio {
     });
 
     // The address says what is playing, so a reload and a bookmark come back to it.
+    const playing = computed(() => (this.state.id() === null ? null : `${this.id()}?${this.state.query()}`));
     const address = (): void => {
-      if (this.state.id() !== null) this.location.replaceState(`/take/${this.id()}`, this.state.query());
+      if (playing() !== null) this.location.replaceState(`/take/${this.id()}`, this.state.query());
     };
-    effect(address);
+    toObservable(playing)
+      .pipe(
+        filter((now) => now !== null),
+        throttleTime(ADDRESS_MS, undefined, { leading: true, trailing: true }),
+        takeUntilDestroyed(),
+      )
+      .subscribe(address);
     // A sheet has a place of its own in the history, and the router takes going back from
     // it for going back to the address there was before it changed anything.
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {

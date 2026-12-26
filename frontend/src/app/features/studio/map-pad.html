@@ -1,0 +1,70 @@
+<div
+  class="land"
+  role="group"
+  aria-label="How it sounds: dark to bright from left to right, still to lively from the bottom up"
+  [class.whole]="whole()"
+  [style.--margin.px]="margin()"
+>
+  <canvas
+    #ground
+    class="ground"
+    aria-hidden="true"
+    (click)="tap($event)"
+    (pointerdown)="land($event)"
+    (pointermove)="pull($event)"
+    (pointerup)="letGo($event)"
+    (pointercancel)="letGo($event)"
+  ></canvas>
+  <span class="edge top" aria-hidden="true">Lively</span>
+  <span class="edge bottom" aria-hidden="true">Still</span>
+  <span class="edge left" aria-hidden="true">Dark</span>
+  <span class="edge right" aria-hidden="true">Bright</span>
+
+  <div class="places">
+    @if (was(); as was) {
+      <!-- Where it was before, and the way it went from there. -->
+      <svg class="way" aria-hidden="true" [style.color]="was.colour">
+        <line
+          [attr.x1]="was.from.right + '%'"
+          [attr.y1]="100 - was.from.up + '%'"
+          [attr.x2]="was.to.right + '%'"
+          [attr.y2]="100 - was.to.up + '%'"
+        />
+        <circle r="9" [attr.cx]="was.from.right + '%'" [attr.cy]="100 - was.from.up + '%'" />
+      </svg>
+    }
+    @for (mark of marks(); track mark.name; let i = $index) {
+      <button
+        type="button"
+        class="mark"
+        [class.here]="mark.here"
+        [class.ringed]="mark.query === was()?.query"
+        [class.other]="mark.other"
+        [style.left.%]="mark.lies.right"
+        [style.bottom.%]="mark.lies.up"
+        [attr.aria-pressed]="mark.here"
+        (click)="state.pickUp(mark.manner)"
+      >
+        <span class="name" [class]="sides()[i]">{{ mark.name }}</span>
+      </button>
+    }
+    @for (dot of dots(); track dot.which) {
+      <button
+        type="button"
+        class="dot"
+        [class.shaped]="dot.shaped"
+        [class.held]="held()?.which === dot.which"
+        [style.--part]="dot.colour"
+        [style.left.%]="dot.lies.right"
+        [style.bottom.%]="dot.lies.up"
+        [attr.aria-label]="dot.name"
+        (click)="state.select(dot.which)"
+        (pointerdown)="take($event, dot.which)"
+        (pointermove)="pull($event)"
+        (pointerup)="letGo($event)"
+        (pointercancel)="letGo($event)"
+        (keydown)="nudge($event, dot.which)"
+      ></button>
+    }
+  </div>
+</div>

@@ -29,6 +29,8 @@ function knob(name: Knob["name"]): Knob {
     about: "",
     group: "harmony",
     mappings: ["tonnetz"],
+    scale: "even",
+    carries: null,
     primary: true,
   };
 }
@@ -42,6 +44,7 @@ const CONTROLS: Controls = {
   mappings: [mapping("tonnetz")],
   moods: [{ name: "Choir", about: "", settings: "mapping=tonnetz" }],
   roles: [{ name: "Bass", about: "", settings: "mapping=field&height=-1" }],
+  map: { texture: { middle: [0, 0], half: [1, 1] }, bells: { middle: [0, 0], half: [1, 1] } },
 };
 
 /** A failure shaped the way `recordings-api` really rejects. */

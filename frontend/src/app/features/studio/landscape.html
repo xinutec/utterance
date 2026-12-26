@@ -1,0 +1,49 @@
+<mat-button-toggle-group
+  multiple
+  hideMultipleSelectionIndicator
+  aria-label="What it is made of"
+  [value]="made()"
+  (change)="play($event.value)"
+>
+  @for (mapping of mappings(); track mapping.name) {
+    <mat-button-toggle [value]="mapping.name" [matTooltip]="mapping.about">
+      <mat-icon>{{ mapping.icon }}</mat-icon>
+      {{ mapping.label }}
+    </mat-button-toggle>
+  }
+</mat-button-toggle-group>
+
+<app-map-pad />
+<p class="where" aria-live="polite">{{ where() }}</p>
+
+<div class="do">
+  <button matButton type="button" (click)="state.surprise()">
+    <mat-icon>casino</mat-icon>
+    Surprise me
+  </button>
+  <button matButton type="button" [disabled]="state.music() === null" (click)="keep()">
+    <mat-icon>bookmark_add</mat-icon>
+    Keep
+  </button>
+</div>
+
+@if (kept().length > 0) {
+  <ul class="kept" aria-label="Kept for this take">
+    @for (one of kept(); track one.kept.keptAtMs) {
+      <li>
+        <button
+          matButton="tonal"
+          type="button"
+          [attr.aria-pressed]="one.playing"
+          [class.playing]="one.playing"
+          (click)="state.restore(one.settings)"
+        >
+          {{ one.kept.name }}
+        </button>
+        <button matIconButton type="button" [attr.aria-label]="'Let go of ' + one.kept.name" (click)="forget(one.kept)">
+          <mat-icon>close</mat-icon>
+        </button>
+      </li>
+    }
+  </ul>
+}

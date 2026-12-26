@@ -3,8 +3,6 @@
 
 mod common;
 
-use utterance_analysis::analyse_wav;
-use utterance_analysis::speaker;
 use utterance_hearing::audio::Audio;
 use utterance_hearing::compare::{Difference, Heard, MOMENT_S, Verdict, compare, listen};
 use utterance_hearing::quality::Quality;
@@ -18,22 +16,6 @@ use utterance_realisation::perform::{RENDER_RATE, perform};
 use utterance_realisation::piece::{Loop, Piece, Round};
 
 use utterance_analysis::voiceprint::Voiceprint;
-
-/// A take of something like speech and the voice it gives.
-fn speaking() -> (Voiceprint, Voice) {
-    let vp = analyse_wav(&common::talking(8.0)).expect("a take");
-    let profile = speaker::profile(&[&vp]);
-    let voice = Voice::from_calibration(
-        &vp.partials,
-        &[&vp.partials],
-        2.0,
-        profile.vowel_space.expect("a vowel space"),
-        profile.brightness,
-        profile.f0.expect("a pitch").median_hz,
-    )
-    .expect("a voice");
-    (vp, voice)
-}
 
 fn hear(vp: &Voiceprint, voice: &Voice, mapping: Mapping, params: Params) -> Heard {
     let sound = perform(
@@ -60,7 +42,7 @@ fn every_knob_is_heard_at_both_its_ends() {
     // A slider that moves and changes nothing is worse than none. Bytes that differ
     // are no evidence: every knob passed that while three of them were inaudible
     // over most of their range.
-    let (vp, voice) = speaking();
+    let (vp, voice) = common::speaking();
     let jobs: Vec<(Mapping, KnobName, f32)> = Mapping::ALL
         .into_iter()
         .flat_map(|mapping| {
@@ -112,7 +94,7 @@ fn every_knob_is_heard_at_both_its_ends() {
 
 #[test]
 fn a_knob_does_to_the_sound_what_its_label_says() {
-    let (vp, voice) = speaking();
+    let (vp, voice) = common::speaking();
     let turned = |mapping: Mapping, knob: KnobName| {
         let at = |end: fn(&utterance_mapping::params::Knob) -> f32| {
             let knob = KNOBS.iter().find(|k| k.name == knob).expect("a knob");
@@ -156,7 +138,7 @@ fn a_knob_does_to_the_sound_what_its_label_says() {
 
 #[test]
 fn a_part_goes_together_with_the_one_it_plays_over() {
-    let (vp, voice) = speaking();
+    let (vp, voice) = common::speaking();
     let params = Params::default();
     let first = score(&[Mapping::Tonnetz], &vp, &voice, params);
     // The same take, joining in three seconds later: on other chords all the time.
@@ -205,7 +187,7 @@ fn a_part_goes_together_with_the_one_it_plays_over() {
 #[test]
 fn the_voices_own_tuning_can_be_told_from_a_pianos() {
     // The claim the project rests on, and for a long time an untested one.
-    let (vp, voice) = speaking();
+    let (vp, voice) = common::speaking();
     for mapping in [Mapping::Field, Mapping::Tonnetz] {
         let own = hear(&vp, &voice, mapping, Params::default());
         let piano = hear(

@@ -1,21 +1,3 @@
-<section class="made">
-  <mat-button-toggle-group
-    multiple
-    hideMultipleSelectionIndicator
-    aria-label="What it is made of"
-    [value]="playing()"
-    (change)="play($event.value)"
-  >
-    @for (mapping of mappings(); track mapping.name) {
-      <mat-button-toggle [value]="mapping.name">
-        <mat-icon>{{ mapping.icon }}</mat-icon>
-        {{ mapping.label }}
-      </mat-button-toggle>
-    }
-  </mat-button-toggle-group>
-  <p class="about">{{ about() }}</p>
-</section>
-
 <div class="groups">
   @for (group of groups(); track group.group) {
     <section class="group">

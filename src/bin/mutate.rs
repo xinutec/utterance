@@ -204,6 +204,35 @@ const MUTANTS: &[Mutant] = &[
         claim: "balance: several parts are no louder than one",
         expect: Expect::Killed,
     },
+    // ---- utterance-mapping: the map ----
+    Mutant {
+        file: "utterance-mapping/src/map.rs",
+        from: "let near = away.powi(-NEARNESS);",
+        to: "let near = away.powi(NEARNESS);",
+        claim: "map: a mood sounds like itself at its own place",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-mapping/src/map.rs",
+        from: ".zip(chart.carry(blend, at))",
+        to: ".zip(blend)",
+        claim: "map: a place between moods has the sound that lies there",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-mapping/src/map.rs",
+        from: "for _ in 0..ROUNDS {",
+        to: "for _ in 0..1 {",
+        claim: "map: a knob at its end leaves the rest to the others",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-mapping/src/map.rs",
+        from: "if is_bells(&landmark.mappings) != chart.bells {",
+        to: "if is_bells(&landmark.mappings) && !chart.bells {",
+        claim: "map: a texture has no say in how bells sound",
+        expect: Expect::Killed,
+    },
     // ---- utterance-hearing ----
     Mutant {
         file: "utterance-hearing/src/harmony.rs",

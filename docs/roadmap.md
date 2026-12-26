@@ -333,7 +333,21 @@ daily work.
 - **A mood is settings with a name, and so is a kept version.** Neither can do
   anything the sliders cannot, so whatever somebody likes they can also take apart.
   Moods live beside the knobs because they are nothing but where to put them
-  (`moods.rs`); a kept version belongs to its take and is stored with it.
+  (`moods.rs`); a kept version belongs to its take and is stored with it. The moods are
+  also the landmarks of the map, so there have to be some on every side of it.
+
+- **One map for every take, and it is the settings that lie on it.** Drawing one for
+  each take, by listening to it, was the first idea: where a setting lies on the map of
+  one take seemed to say little about another. That was the shortness of what was
+  listened to: two passages of one take disagree about a setting about as much as two
+  takes do (`hearing.md`), and what they all have in common is what the knobs do. So the
+  numbers are in the table and not worked out for each take, the same place means the
+  same everywhere, and a finger learns its way about.
+
+- **Its sides are what a listener hears, not two of the knobs.** Pace against brightness
+  would be simpler, and would leave ten sliders to find by hand. Nor are they whatever
+  two directions fit best: nobody could say what those are. Dark to bright and still to
+  lively are close to the best two and have names.
 
 - **A comparison is a link.** A comparison is this project's unit of evidence and
   there are two listeners in two places: passed on as instructions, they hear two
@@ -382,18 +396,11 @@ daily work.
   for, the speaker's scale and the piano's are within half a step of each other, neither
   of them rougher, steadier or more harmonious.
 
-- **Where in all this is there something worth hearing?** The sliders of a part are a
-  space of many dimensions, which nobody can see. The ear model can say how different
-  two places in it sound, so it can draw a map on which what sounds alike lies close
-  together, to move about in with one finger.
-
-  Measured on 129 settings of two takes, eight seconds of each, in steps of what a
-  listener notices and leaving loudness out: two directions hold three fifths of all the
-  difference there is, one from dark and thin to bright and full, the other from calm to
-  lively, and distances on that flat map go along with distances to the ear at 0.9. But
-  the map of one take is not the map of another: where a setting lies along either
-  direction agreed at 0.6 at best. So it has to be drawn for each take, which is a
-  minute's work for the server and not a table to ship.
+- **Where in all this is there something worth hearing?** The map says what sounds alike
+  and not what sounds well, and between the moods nobody has been yet. About a quarter
+  of the difference between two settings lies in neither of its directions: roughness,
+  harmony and breath, among others. Where somebody stays, and what they keep, would say
+  more about it than any model.
 
 - **What does each knob do to an ear?** `hear --knobs` turns every one from end to
   end and names what changes, in steps of what a listener just notices. It counts

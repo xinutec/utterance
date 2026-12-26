@@ -11,13 +11,14 @@ those constraints are run.
 The output is not meant to sound like a voice. Two people reading the same
 sentence should produce audibly different pieces, each internally consistent.
 
-The chain runs end to end: a few guided vowels give a scale and a timbre derived
-from the speaker's own spectrum, and an utterance in that world becomes a piece.
-In the browser the piece plays while it is shaped: moods to start from, every
-choice the mapping makes on a slider, what it was before one tap away, and in
-words what a listener would notice between the two. Other takes join in as further
-parts, or are sung over the music while it plays, and take their notes from the first.
-`docs/roadmap.md` says what is next and which decisions are settled.
+The chain runs end to end: a few guided vowels give a scale and a timbre derived from
+the speaker's own spectrum, and an utterance in that world becomes a piece. In the
+browser the piece plays while it is shaped: a map of how it can sound to move about on
+with one finger, moods on it to start from, every choice the mapping makes on a slider,
+what it was before one tap away, and in words what a listener would notice between the
+two. Other takes join in as further parts, or are sung over the music while it plays,
+and take their notes from the first. `docs/roadmap.md` says what is next and which
+decisions are settled.
 
 ## Layout
 
