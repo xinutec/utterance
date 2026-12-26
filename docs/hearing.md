@@ -45,9 +45,9 @@ be, so it can also find the synthesiser wrong.
 | Breath, notes, pitch, tuning | Partials picked out by their shape in the spectrum and compared, a harmonic of a note that stayed counting as its colour; noise read off the gaps between them. |
 | Harmony | The points people give a chord, 1 to 4, from its partials: how plainly they point to one root (Harrison and Pearce 2018), and how much those close together disturb each other (Hutchinson and Knopoff 1978). |
 
-The size of a step is published for loudness, brightness, roughness, wobble and
-breath. For harmony it is what the model misses by; for bass, treble, fullness, motion
-and notes it is an estimate, and `quality.rs` says so.
+The size of a step is published for loudness, brightness, roughness, breath and a faint
+wobble. For harmony it is what the model misses by; for bass, treble, fullness, motion,
+notes and a strong wobble it is an estimate, and `quality.rs` says so.
 
 ## What it was checked against
 

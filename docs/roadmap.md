@@ -377,9 +377,10 @@ daily work.
   more within a minute, against the dozen cents a tuning is about. Every verdict by
   ear from before that was fixed was given on such a render.
 
-  What is open is what it should be *like*. By every quality the ear model has a name
-  for, the speaker's scale and the piano's are within half a step of each other: neither
-  is rougher, steadier or more harmonious. They differ, and in nothing that has a word.
+  What is open is what it should be *like*. A listener would say that these are different
+  notes, and no more than that: by every quality of the sound the ear model has a name
+  for, the speaker's scale and the piano's are within half a step of each other, neither
+  of them rougher, steadier or more harmonious.
 
 - **Where in all this is there something worth hearing?** The sliders of a part are a
   space of many dimensions, which nobody can see. The ear model can say how different

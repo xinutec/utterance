@@ -89,14 +89,15 @@ impl Quality {
     /// 0.012 vacil at the least (You and Jeon 2008); noise against tone 3 dB
     /// (`McShefferty` and others 2015). Pitch and tuning are 10 cents, between a
     /// trained ear and an untrained one. Harmony is what it misses by itself. Bass,
-    /// treble, fullness, motion and notes are estimates: no published figure fits.
+    /// treble, fullness, motion, notes and the tenth of a strong wobble are estimates:
+    /// no published figure fits.
     pub fn step(self, amount: f32) -> f32 {
         match self {
             Quality::Loudness | Quality::Fullness => 1.0,
             Quality::Brightness => 0.08,
             Quality::Bass | Quality::Treble => 2.0,
             Quality::Roughness => (0.17 * amount).max(0.04),
-            Quality::Wobble => (0.1 * amount).max(0.04),
+            Quality::Wobble => (0.1 * amount).max(0.012),
             Quality::Breath => 3.0,
             Quality::Motion => (0.2 * amount).max(0.5),
             Quality::Harmony => harmony::OFF,
