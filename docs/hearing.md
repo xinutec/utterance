@@ -79,6 +79,17 @@ the ratings, among chords of as many notes:
 Roughness says nothing about chords (−0.10): it is about beating fast enough to buzz,
 wherever it comes from.
 
+It is what decided how one take plays over another (`architecture.md`). Points of
+harmony, over four pairs of real takes, as chords and as Flow:
+
+| | Chords over chords | Chords over Flow |
+| --- | --- | --- |
+| The first alone | 3.08 | 3.44 |
+| Another over it, in the same scale | 2.59 | 2.91 |
+| The same, half a semitone off | 2.56 | 3.24 |
+| Another, taking its notes from the first | 3.05 | 3.44 |
+| The same, five seconds late | 2.69 | 3.33 |
+
 **Definitions.** One sone, one acum, one asper and one vacil are each defined by a
 sound, and `tests/anchors.rs` plays them. Loudness and brightness agree with an
 independent implementation (MoSQITo) within 3 % on seventeen sounds.

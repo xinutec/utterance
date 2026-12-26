@@ -68,11 +68,14 @@ In rough order of how much each unlocks.
    Heard against each other by both listeners, neither won, and both stay (see
    *Freedom is a feature*). The renders they heard could not hold a pitch, which is
    the one thing the Tonnetz is about, so that is no verdict on holding. What both
-   lack is not in doubt: nothing operates above the phrase, and there is no meter.
+   lack is not in doubt: neither operates above the phrase, and there is no meter.
 
 3. **Meter from stress hierarchy.** Nested strong/weak grouping from syllable
    prominence. Blocked on stress measurement, but off the critical path: the
-   continuous mappings need no rhythm at all.
+   continuous mappings need no rhythm at all. The way in is loudness and not pitch or
+   spectrum: the rise and fall of the envelope at the rates of stresses, syllables and
+   sounds, nested in one another (Leong and Goswami 2015), found stresses and syllables
+   in read speech with no transcript. Whether it does in singing is untested.
 
 4. **Development from the symbol stream.** Phone classes as an alphabet for a
    deterministic rewrite system. The furthest out and least specified: structure
@@ -156,9 +159,11 @@ In rough order of how much each unlocks.
   breath through the vowels, taking whichever of the two is more breathy per
   frame. It starts at none, and several moods raise it.
 
-- **Nothing operates above the phrase.** The field moves at three timescales —
-  level, articulation, prosodic drift — and the longest is two seconds. A piece
-  has a shape across its whole length and nothing here produces one.
+- **Within one take nothing operates above the phrase.** The field moves at three
+  timescales — level, articulation, prosodic drift — and the longest is two seconds. A
+  piece has a shape across its whole length, and what gives it one here is several takes:
+  parts of different lengths that come round and line up differently each time. That is a
+  form of its own and none of the speaker's.
 
   **Recurrence was the unblocked route to a harmonic plan, and the probe refused
   it** (`src/bin/form.rs`). Every other route ends behind syllables somebody
@@ -231,7 +236,7 @@ daily work.
   `Material`, `KnobName`, `ErrorCode`, `CalibrationStep` and `Role` are Rust
   enums exported by ts-rs, so a name the backend does not serve cannot be written
   in the frontend and a rename is a build error on both sides. Dispatch goes
-  through `Mapping::score`, whose exhaustive match means a new mapping does not
+  through `mapping::score`, whose exhaustive match means a new mapping does not
   compile until it has a score. Where a `&'static str` must restate a serde
   spelling, a test round-trips it.
 
@@ -276,6 +281,20 @@ daily work.
   **What it rules out:** converging on one blessed mapping, removing a knob
   because the default beats its ends, and narrowing a range to the part that
   currently sounds good.
+
+- **A part over another has no harmony of its own.** Only the first does, and the rest
+  take their notes from it (`over.rs`). Letting each go its own way through the common
+  scale was tried first and heard to clash (`hearing.md`). What stays the part's own is
+  when it moves, how high, how loud, and what it is made of.
+
+- **The server settles every round, the page only plays them.** Parts that return in
+  their own time could be worked out as they come, by asking for each round when it is
+  due. Then what is heard, what is drawn ahead and what is downloaded would each depend
+  on somebody asking in time. So a piece has a length, in rounds of its first part, and
+  everything in it is known before it starts.
+
+- **A role is a mood for a part over another**, and roles are beside the moods in
+  `moods.rs`: a place to start from, and nothing the sliders cannot undo.
 
 - **Mappings are alternatives, not a pipeline.** `notes` emits events and no
   field; `field` and `tonnetz` emit a field and no notes; all carry the
@@ -358,9 +377,15 @@ daily work.
   more within a minute, against the dozen cents a tuning is about. Every verdict by
   ear from before that was fixed was given on such a render.
 
-  What is open is what it should be *like*. A held chord in the speaker's scale
-  locks its partials together, which is steadier but also a little rougher than the
-  same chord tempered.
+  What is open is what it should be *like*. By every quality the ear model has a name
+  for, the speaker's scale and the piano's are within half a step of each other: neither
+  is rougher, steadier or more harmonious. They differ, and in nothing that has a word.
+
+- **Where in all this is there something worth hearing?** The sliders of a part are a
+  space of many dimensions, which nobody can see. The ear model can say how different two places in it
+  sound, so it can draw a map on which what sounds alike lies close together, to move
+  about in with one finger. Which way is up on such a map, and how much of the space fits
+  on it, is not known.
 
 - **What does each knob do to an ear?** `hear --knobs` turns every one from end to
   end and names what changes, in steps of what a listener just notices. It counts

@@ -19,17 +19,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, bail};
 use clap::Parser;
+use utterance::piece::Making;
+use utterance::settings::Settings;
 use utterance::store::Store;
 use utterance::voice;
-use utterance_analysis::voiceprint::Voiceprint;
 use utterance_hearing::audio::Audio;
 use utterance_hearing::compare::{Difference, Heard, Verdict, compare, listen};
 use utterance_hearing::harmony;
 use utterance_mapping::mapping::Mapping;
-use utterance_mapping::params::{KNOBS, KnobName, KnobQuery, Params};
+use utterance_mapping::params::{KNOBS, KnobName};
 use utterance_mapping::voice::Voice;
-use utterance_realisation::perform::RENDER_RATE;
-use utterance_realisation::render;
+use utterance_realisation::perform::{RENDER_RATE, perform};
 
 /// The take used when none is named: sung, and long enough to say something.
 const TAKE: &str = "0356e27885ef254c";
@@ -68,8 +68,9 @@ fn read(path: &Path) -> anyhow::Result<Audio> {
 
 /// A take, and the voice it is played in.
 struct Player {
+    store: Store,
     voice: Voice,
-    voiceprint: Voiceprint,
+    id: String,
 }
 
 impl Player {
@@ -80,35 +81,26 @@ impl Player {
             .into_iter()
             .find(|m| m.id == take || m.label == take)
             .with_context(|| format!("no take called {take}"))?;
-        let voiceprint = store.voiceprint(&meta.id)?;
         println!("{} ({:.0} s)\n", meta.label, meta.duration_s);
         let voice = voice::calibrate(&store, None)
             .map_err(|e| anyhow::anyhow!("{e}"))?
             .voice;
-        Ok(Self { voice, voiceprint })
+        Ok(Self {
+            voice,
+            id: meta.id,
+            store,
+        })
     }
 
-    fn play(&self, mapping: Mapping, params: Params) -> anyhow::Result<Heard> {
-        if let Some(why) = mapping.refusal(&self.voice) {
-            bail!(why);
-        }
-        let sound = render(&mapping.score(&self.voiceprint, &self.voice, params));
+    /// What a listener has from the take with these settings, parts over it and all.
+    fn play(&self, settings: &str) -> anyhow::Result<Heard> {
+        let settings = Settings::read(settings)?;
+        let piece = Making::of(&self.id, &settings, &self.voice, &self.store)?.whole()?;
+        let sound = perform(&piece, piece.duration_s);
         Ok(listen(&Audio {
             rate: RENDER_RATE,
             channels: vec![sound.left, sound.right],
         }))
-    }
-
-    fn setting(&self, query: &str) -> anyhow::Result<Heard> {
-        let uri: axum::http::Uri = format!("/?{query}").parse()?;
-        let knobs: axum::extract::Query<KnobQuery> = axum::extract::Query::try_from_uri(&uri)?;
-        let named = query
-            .split('&')
-            .find_map(|p| p.strip_prefix("mapping="))
-            .unwrap_or("field");
-        let mapping =
-            Mapping::from_name(named).with_context(|| format!("no mapping called {named}"))?;
-        self.play(mapping, knobs.params())
     }
 }
 
@@ -139,7 +131,8 @@ fn report(d: &Difference) {
 fn knobs(player: &Player) -> anyhow::Result<()> {
     for mapping in Mapping::ALL {
         println!("{}", mapping.label());
-        let usual = player.play(mapping, Params::default())?;
+        let named = format!("mapping={}", mapping.name());
+        let usual = player.play(&named)?;
         for knob in KNOBS.iter().filter(|k| k.reaches(mapping)) {
             // Two paces are never at one moment of the piece together.
             if knob.name == KnobName::PACE {
@@ -149,7 +142,7 @@ fn knobs(player: &Player) -> anyhow::Result<()> {
                 if (end - knob.default).abs() < f32::EPSILON {
                     continue;
                 }
-                let there = player.play(mapping, Params::default().with(knob.name, end))?;
+                let there = player.play(&format!("{named}&{}={end}", knob.name.name()))?;
                 let d = compare(&usual, &there);
                 let sizes: Vec<String> = d
                     .changes
@@ -448,7 +441,7 @@ fn main() -> anyhow::Result<()> {
     let (a, b) = match &cli.take {
         Some(take) => {
             let player = Player::open(take)?;
-            (player.setting(a)?, player.setting(b)?)
+            (player.play(a)?, player.play(b)?)
         }
         None => (listen(&read(Path::new(a))?), listen(&read(Path::new(b))?)),
     };

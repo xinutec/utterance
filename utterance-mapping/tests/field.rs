@@ -12,8 +12,7 @@ use utterance_mapping::score::Field;
 use utterance_mapping::voice::Voice;
 
 fn compose_as(voice: &Voice, vp: &Voiceprint, params: Params) -> Field {
-    Mapping::Field
-        .score(vp, voice, params)
+    alone(Mapping::Field, vp, voice, params)
         .field
         .expect("a field")
 }
@@ -280,6 +279,6 @@ fn a_quiet_take_stirs_as_much_as_a_loud_one() {
 
 #[test]
 fn a_take_with_nothing_in_it_has_no_field() {
-    let score = Mapping::Field.score(&take(0), &voice(), Params::default());
+    let score = alone(Mapping::Field, &take(0), &voice(), Params::default());
     assert!(score.field.is_none());
 }

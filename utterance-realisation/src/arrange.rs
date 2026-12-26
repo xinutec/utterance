@@ -70,7 +70,37 @@ pub struct Arrangement {
     pub wet: f32,
 }
 
+/// How long a part takes to fade where the piece ends before it does.
+const FADE_S: f32 = 2.0;
+
 impl Arrangement {
+    /// The first `seconds` of the piece, fading at the end if there is more of it.
+    pub fn up_to(self, seconds: f32) -> Self {
+        // A step more or less is all of it.
+        if seconds >= self.duration_s - STEP_S {
+            return self;
+        }
+        let mut cut = self.excerpt(0.0, seconds);
+        if let Some(chorus) = &mut cut.chorus {
+            let last = chorus.colour.len().saturating_sub(1) as f32;
+            let left = |i: usize| ((last - i as f32) * chorus.step_s / FADE_S).min(1.0);
+            let lines = chorus.lines.iter_mut().map(|line| &mut line.gain);
+            for gain in lines.chain(chorus.breath.iter_mut().map(|b| &mut b.gain)) {
+                for (i, g) in gain.iter_mut().enumerate() {
+                    *g *= left(i);
+                }
+            }
+        }
+        cut
+    }
+
+    /// Seconds until the last of its tones has died away.
+    pub fn sounds_s(&self) -> f32 {
+        let struck = self.strikes.iter().map(|s| s.start_s + s.ring_s);
+        let hissed = self.bursts.iter().map(|b| b.start_s + b.duration_s);
+        struck.chain(hissed).fold(self.duration_s, f32::max)
+    }
+
     /// `seconds` of the piece from `from_s` on, or as near as there is, as a piece
     /// of its own.
     pub fn excerpt(&self, from_s: f32, seconds: f32) -> Self {

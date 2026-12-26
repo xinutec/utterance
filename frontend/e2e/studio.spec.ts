@@ -7,8 +7,8 @@ import {
 } from "@xinutec/ui-harness";
 import type { Page } from "@playwright/test";
 
-import type { Kept, Piece } from "../src/app/models";
-import { STUDIO, expect, piece, refuse, test } from "./mocks";
+import type { Kept, Part, RecordingMeta } from "../src/app/models";
+import { OTHER, STUDIO, TAKE, expect, part, refuse, test } from "./mocks";
 
 /** The address says what is playing: these settings, a moment after they are chosen. */
 const expectSettings = (page: Page, settings: string): Promise<void> =>
@@ -74,7 +74,7 @@ test("a knob changes the piece at once, and can be taken back", async ({ page })
   await expect(knob(page, "Voices")).toHaveValue("7");
   await expect(before).toBeDisabled();
 
-  const asked = page.waitForRequest(/\/piece\?.*voices=8/);
+  const asked = page.waitForRequest(/\/part\?.*voices=8/);
   await knob(page, "Voices").press("ArrowRight");
   await asked;
   await expectSettings(page, "?mapping=tonnetz&voices=8");
@@ -217,7 +217,7 @@ test("a link opens at what it says, to compare with what it was", async ({ page 
 });
 
 test("with no vowels recorded, it says what to do about it", async ({ page }) => {
-  await page.route("**/piece?*", (r) =>
+  await page.route("**/part?*", (r) =>
     refuse(r, 409, { code: "no_calibration", message: "The music is made from your voice, and there is none yet." }),
   );
   await page.goto(STUDIO);
@@ -230,7 +230,7 @@ test("a voice that has no chords says so, and another way still plays", async ({
   const message =
     "Chords cannot be played in this voice: it has one clear interval (702¢) between the tonic and the " +
     "octave, and chords are built from two that point different ways.";
-  await page.route(/\/piece\?.*tonnetz/, (r) => refuse(r, 422, { code: "unplayable", message }));
+  await page.route(/\/part\?.*tonnetz/, (r) => refuse(r, 422, { code: "unplayable", message }));
   await page.goto(STUDIO);
   await expect(page.getByRole("alert")).toContainText("one clear interval");
   await expectCleanLayout(page, testInfo, { allow: [".moods"] });
@@ -242,9 +242,10 @@ test("a voice that has no chords says so, and another way still plays", async ({
 
 test("a take with nothing to play says why, legibly on a light page too", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  const { arrangement, ...rest } = piece(new URLSearchParams("mapping=notes"));
-  const silent: Piece = { ...rest, arrangement: { ...arrangement, strikes: [] } };
-  await page.route("**/piece?*", (r) => r.fulfill({ json: silent }));
+  const { plays, ...rest } = part(new URLSearchParams("mapping=notes"));
+  const arrangements = plays.arrangements.map((a) => ({ ...a, strikes: [] }));
+  const silent: Part = { ...rest, plays: { ...plays, arrangements } };
+  await page.route("**/part?*", (r) => r.fulfill({ json: silent }));
   await page.goto(`${STUDIO}?mapping=notes`);
   const why = page.getByText("No vowels were found in this take");
   await expect(why).toBeVisible();
@@ -304,4 +305,157 @@ test("a chart is drawn again when the colours of the page change", async ({ page
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(pixels).not.toBe(light);
   await expectCanvasLegible(page, testInfo, "app-voiceprint-chart canvas");
+});
+
+/** The parts there are, by name, once there is more than one. */
+const row = (page: Page, name: string) => page.locator("app-parts .part", { hasText: name });
+
+/** The take with another over it, as a link. */
+const LAYERED = `${STUDIO}?mapping=tonnetz&rounds=5&part=${encodeURIComponent(
+  `take=${OTHER.id}&returns=freely&mapping=notes&ring=3.5&level=0.7`,
+)}`;
+
+test.describe("parts", () => {
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/recordings", (r) => r.fulfill({ json: [TAKE, OTHER] satisfies RecordingMeta[] }));
+});
+
+test("another take joins in over the first, and is shaped next", async ({ page }, testInfo) => {
+  await page.goto(STUDIO);
+  await page.getByRole("button", { name: "Add a take" }).click();
+  const sheet = page.locator("app-join-sheet");
+  await expect(sheet.getByRole("radio", { name: "High bells" })).toBeChecked();
+  await expectCleanLayout(page, testInfo, { root: "app-join-sheet" });
+  await sheet.getByRole("button", { name: /humming/ }).click();
+
+  await expect(row(page, "humming")).toContainText("Bells · in its own time");
+  await expect(row(page, "humming").getByRole("button", { pressed: true })).toHaveText(/humming/);
+  // As its role has it, and nothing about the first has changed.
+  await expect(knob(page, "Ring")).toHaveValue("3.5");
+  await row(page, TAKE.label).getByRole("button", { name: TAKE.label }).first().click();
+  await expect(knob(page, "Voices")).toHaveValue("7");
+  // Long enough to go somewhere: five rounds of the first, which are two minutes.
+  await expect(length(page)).toHaveText("/ 2:00");
+  // The sheet had a place of its own in the history, and is gone from it. The address
+  // is what plays all the same.
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.getAll("part")).toEqual([
+    `take=${OTHER.id}&returns=freely&mapping=notes&ring=3.5&level=0.7`,
+  ]);
+  await page.reload();
+  await expect(row(page, "humming")).toBeVisible();
+});
+
+test("a phrase sung over the music comes back where it was sung", async ({ page }, testInfo) => {
+  const sung = { ...OTHER, id: "cccccccccccccccc", label: "sung just now" };
+  await page.route("**/api/recordings", (r) => r.fulfill({ json: [sung, TAKE] satisfies RecordingMeta[] }));
+  await page.route("**/api/recordings?*", (r) => r.fulfill({ json: sung satisfies RecordingMeta }));
+  await page.goto(`${STUDIO}?mapping=tonnetz`);
+  await expect(page.getByRole("button", { name: "Play" })).toBeEnabled();
+  await page.getByRole("slider", { name: "Place in the piece" }).fill("500");
+  await page.getByRole("button", { name: "Sing over it" }).click();
+  const sheet = page.locator("app-join-sheet");
+  await sheet.getByRole("radio", { name: "Bass" }).click();
+  // It plays, or there would be nothing to sing over.
+  await expect(page.getByRole("timer")).toHaveText("0:02");
+  await expectCleanLayout(page, testInfo, { root: "app-join-sheet" });
+  await sheet.getByRole("button", { name: "Done" }).click();
+
+  await expect(row(page, "sung just now")).toContainText("Flow · every round");
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  // From halfway round on, and before it was heard for two seconds.
+  const said = (): number => {
+    const [part = ""] = new URL(page.url()).searchParams.getAll("part");
+    return Number(new URLSearchParams(part).get("at"));
+  };
+  await expect.poll(said).toBeGreaterThan(0.5);
+  expect(said()).toBeLessThan(0.5 + 2 / 24);
+});
+
+test("a phrase that did not get through can be sent again", async ({ page }) => {
+  let tries = 0;
+  await page.route("**/api/recordings?*", (r) => {
+    tries += 1;
+    return tries === 1 ? r.abort() : r.fulfill({ json: OTHER satisfies RecordingMeta });
+  });
+  await page.goto(STUDIO);
+  await page.getByRole("button", { name: "Sing over it" }).click();
+  const sheet = page.locator("app-join-sheet");
+  await expect(page.getByRole("timer")).toHaveText("0:01");
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet.getByRole("alert")).toContainText("The server is not answering");
+  await sheet.getByRole("button", { name: "Send it again" }).click();
+  await expect(row(page, "humming")).toBeVisible();
+});
+
+test("the recordings of all the parts can be heard under the music", async ({ page }) => {
+  await page.goto(LAYERED);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  const heard = [TAKE, OTHER].map(({ id }) => page.waitForRequest(`**/api/recordings/${id}/audio`));
+  await page.getByRole("slider", { name: "From the music to the recording" }).fill("1");
+  await Promise.all(heard);
+});
+
+test("a part can be muted, timed and taken out, and all of it taken back", async ({ page }, testInfo) => {
+  // Tall enough to have all of it in view: what is off the screen is not checked.
+  await page.setViewportSize({ width: 390, height: 2600 });
+  await page.goto(LAYERED);
+  const bells = row(page, "humming");
+  await bells.getByRole("button", { name: /humming/ }).first().click();
+  await bells.getByRole("button", { name: "Mute humming" }).click();
+  await expect(bells.getByRole("button", { name: "Hear humming" })).toBeVisible();
+  await bells.getByRole("radio", { name: "With the first" }).click();
+  await expect(bells).toContainText("every round");
+  await knob(page, "Joins in").press("End");
+  await expect(bells).toContainText("1:58");
+  // Or the bubble over its thumb lies across what is above it.
+  await knob(page, "Joins in").blur();
+  await expectCleanLayout(page, testInfo, { allow: [".moods"] });
+  await expectNoOccludedControls(page, testInfo);
+
+  await bells.getByRole("button", { name: "Take out humming" }).click();
+  await expect(bells).toHaveCount(0);
+  await expectSettings(page, "?mapping=tonnetz");
+  await expect(length(page)).toHaveText("/ 0:24");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(bells.getByRole("button", { name: "Hear humming" })).toBeVisible();
+});
+
+test("what has not changed goes on sounding while another part changes", async ({ page }) => {
+  // Every performance makes its own waves, two of them here; one that goes on makes none.
+  await page.addInitScript(() => {
+    const made = { waves: 0 };
+    Object.assign(window, { made });
+    window.PeriodicWave = class extends PeriodicWave {
+      constructor(...given: ConstructorParameters<typeof PeriodicWave>) {
+        super(...given);
+        made.waves += 1;
+      }
+    };
+  });
+  const waves = (): Promise<number> =>
+    page.evaluate(() => (window as unknown as { made: { waves: number } }).made.waves);
+  await page.goto(LAYERED);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(waves).toBe(4);
+
+  await row(page, "humming").getByRole("button", { name: /humming/ }).first().click();
+  await knob(page, "Ring").press("ArrowRight");
+  await expect.poll(waves).toBe(6);
+  // Nor does anything begin again for being louder or softer.
+  await knob(page, "How loud").press("ArrowRight");
+  await page.waitForTimeout(300);
+  expect(await waves()).toBe(6);
+});
+
+test("every part has a lane of its own, and a phone has room for eight", async ({ page }, testInfo) => {
+  const more = Array.from({ length: 7 }, () => LAYERED.split("&part=")[1]);
+  await page.setViewportSize({ width: 390, height: 1900 });
+  await page.goto(`${STUDIO}?mapping=tonnetz&rounds=5&part=${more.join("&part=")}`);
+  await expect(page.locator("app-parts .part")).toHaveCount(8);
+  await expect(page.getByRole("button", { name: "Add a take" })).toBeDisabled();
+  await expectCleanLayout(page, testInfo, { allow: [".moods"] });
+  const tall = await page.locator("app-stage .overview").evaluate((el) => el.clientHeight);
+  expect(tall / 8).toBeGreaterThan(12);
+});
 });

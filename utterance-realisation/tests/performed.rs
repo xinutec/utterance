@@ -1,7 +1,7 @@
-//! What the browser's performer is held to. It plays arrangements too, so the two
-//! have to sound alike: `performed.json` holds a few small ones, with how loud and
-//! how bright each stretch came out here, and `frontend/e2e/performance.spec.ts`
-//! plays the same ones there.
+//! What the browser's performer is held to. It plays the same pieces, so the two have
+//! to sound alike: `performed.json` holds a few small ones, with how loud and how
+//! bright each stretch came out here, and `frontend/e2e/performance.spec.ts` plays the
+//! same ones there.
 
 mod common;
 
@@ -9,6 +9,7 @@ use common::*;
 use serde_json::{Value, json};
 use utterance_realisation::arrange::{Arrangement, Breath, Burst, Chorus, Line, Strike};
 use utterance_realisation::perform::perform;
+use utterance_realisation::piece::{Loop, Piece, Round};
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/performed.json");
 
@@ -126,10 +127,46 @@ fn breath() -> Arrangement {
     }
 }
 
+/// Voices that come round without a pause, and over them bells that come back a little
+/// later each time, to play something else.
+fn parts() -> Piece {
+    let part = |arrangements, rounds: &[(f32, usize)], gain| {
+        let rounds = rounds.iter();
+        let rounds = rounds.map(|&(start_s, plays)| Round { start_s, plays });
+        let rounds = rounds.collect();
+        (
+            Loop {
+                arrangements,
+                rounds,
+            },
+            gain,
+        )
+    };
+    let other = Arrangement {
+        strikes: vec![Strike {
+            start_s: 0.2,
+            ring_s: 1.6,
+            hz: 660.0,
+            gain: 0.2,
+            pan: 0.5,
+            colour: [0.4, 0.1],
+        }],
+        ..blank_piece()
+    };
+    Piece {
+        duration_s: 6.0,
+        parts: vec![
+            part(vec![voices(1.0)], &[(0.0, 0), (2.0, 0), (4.0, 0)], 0.8),
+            // The last of them is still sounding when the piece is over.
+            part(vec![bells(), other], &[(0.5, 0), (2.9, 1), (5.3, 0)], 0.6),
+        ],
+    }
+}
+
 /// How loud each ear was in every stretch of `window_s`, and how loud its changes
 /// from sample to sample: the second follows the first and rises with brightness.
-fn heard(piece: &Arrangement, window_s: f32) -> Vec<[f32; 4]> {
-    let sound = perform(piece);
+fn heard(piece: &Piece, window_s: f32) -> Vec<[f32; 4]> {
+    let sound = perform(piece, piece.duration_s);
     let measured = |x: &[f32]| {
         let steps: Vec<f32> = x.windows(2).map(|w| w[1] - w[0]).collect();
         [x, &steps].map(|x| {
@@ -154,21 +191,25 @@ fn heard(piece: &Arrangement, window_s: f32) -> Vec<[f32; 4]> {
 /// least an ear would notice: the two leave out the harmonics too high to play a
 /// little differently. For noise twice that, as it is never the same twice.
 fn scenes() -> Vec<Value> {
-    let scene = |name: &str, window_s: f32, within_db: f32, piece: &Arrangement| {
+    let scene = |name: &str, window_s: f32, within_db: f32, piece: &Piece| {
+        let parts = piece.parts.iter();
+        let parts = parts.map(|(plays, gain)| json!({ "plays": plays, "gain": gain }));
         json!({
             "name": name,
             "windowS": window_s,
             "withinDb": within_db,
-            "arrangement": piece,
+            "durationS": piece.duration_s,
+            "parts": parts.collect::<Vec<_>>(),
             "heard": heard(piece, window_s),
         })
     };
     vec![
-        scene("voices", 0.05, 1.0, &voices(1.0)),
-        scene("voices too loud to fit", 0.05, 1.0, &voices(6.0)),
-        scene("bells", 0.05, 1.0, &bells()),
-        scene("consonants", 0.2, 2.0, &consonants()),
-        scene("breath", 0.2, 2.0, &breath()),
+        scene("voices", 0.05, 1.0, &voices(1.0).into()),
+        scene("voices too loud to fit", 0.05, 1.0, &voices(6.0).into()),
+        scene("bells", 0.05, 1.0, &bells().into()),
+        scene("consonants", 0.2, 2.0, &consonants().into()),
+        scene("breath", 0.2, 2.0, &breath().into()),
+        scene("parts", 0.05, 1.0, &parts()),
     ]
 }
 
@@ -183,7 +224,7 @@ fn alike(was: &Value, now: &Value) -> bool {
             .collect()
     };
     let (a, b) = (levels(was), levels(now));
-    was["arrangement"] == now["arrangement"]
+    was["parts"] == now["parts"]
         && a.len() == b.len()
         && a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 0.15)
 }

@@ -6,9 +6,9 @@ mod common;
 use common::*;
 use utterance_mapping::score::{Event, Score};
 use utterance_realisation::arrange::arrange;
-use utterance_realisation::perform::{RENDER_RATE, perform, stretches};
+use utterance_realisation::perform::{RENDER_RATE, stretches};
 use utterance_realisation::room::Room;
-use utterance_realisation::{render, wav};
+use utterance_realisation::wav;
 
 #[test]
 fn a_note_sounds_at_the_pitch_the_score_asked_for() {
@@ -109,7 +109,7 @@ fn a_piece_never_reaches_full_scale() {
     let mut piece = arrange(&notes(3.0, vec![1.0, 0.5, 0.25], crowd));
     // Far hotter than any arrangement asks for.
     piece.dry *= 10.0;
-    assert!(peak(&perform(&piece)) <= 1.0);
+    assert!(peak(&alone(&piece)) <= 1.0);
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn breath_is_noise_in_the_tone_and_not_hiss_over_it() {
 
 #[test]
 fn a_voice_sits_where_its_line_says() {
-    let sound = perform(&aside(220.0, 1.0, -0.8));
+    let sound = alone(&aside(220.0, 1.0, -0.8));
     let power = |x: &[f32]| x.iter().map(|s| s * s).sum::<f32>();
     assert!(power(&sound.left) > 20.0 * power(&sound.right));
 }
@@ -215,9 +215,13 @@ fn nothing_is_heard_where_one_stretch_ends_and_the_next_begins() {
     let voice = arrange(&sustained(held(8.0, &[220.0]), vec![1.0]));
     let bell = arrange(&notes(8.0, vec![1.0], vec![note(6.5, 1.5, 220.0)]));
     for piece in [voice, bell] {
-        let first = stretches(&piece).next().expect("sound").left.len();
+        let first = stretches(&piece.clone().into(), 8.0)
+            .next()
+            .expect("sound")
+            .left
+            .len();
         assert!((sample(6.55)..sample(7.0)).contains(&first), "{first}");
-        let sound = perform(&piece);
+        let sound = alone(&piece);
         assert_eq!(sound.left.len(), sample(8.0));
         let smooth = peak(&sound) * std::f32::consts::TAU * 220.0 / RENDER_RATE as f32;
         assert!(largest_step(&sound.left) < 1.1 * smooth);
@@ -267,7 +271,7 @@ fn an_empty_score_is_silence_of_the_right_length() {
 
 #[test]
 fn the_wav_holds_both_ears() {
-    let sound = perform(&aside(440.0, 0.5, 0.7));
+    let sound = alone(&aside(440.0, 0.5, 0.7));
     let bytes = wav::encode(&sound);
     let mut reader = hound::WavReader::new(bytes.as_slice()).expect("a WAV file");
     assert_eq!(

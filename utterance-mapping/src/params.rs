@@ -297,6 +297,20 @@ knobs! {
         primary: true,
     }
 
+    /// Whole octaves the music is moved by: where one part keeps out of the way of
+    /// another.
+    HEIGHT height: f32 = {
+        label: "Height",
+        ends: ["Low", "High"],
+        range: (-2.0, 2.0, 1.0),
+        unit: "octaves",
+        default: 0.0,
+        about: "How high it plays: whole octaves below or above the voice.",
+        group: Group::Harmony,
+        mappings: EVERY,
+        primary: true,
+    }
+
     /// How far the third formant reaches the chord. It separates mouth shapes the
     /// vowel chart cannot, rounded from spread, and moves while the vowel holds.
     VOICING voicing: f32 = {

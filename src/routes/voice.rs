@@ -3,13 +3,12 @@
 
 use axum::Json;
 use axum::extract::{Query, State};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utterance_analysis::speaker::Corner;
 use utterance_mapping::mapping::Mapping;
 use utterance_mapping::params::{KnobQuery, bind_scale};
 
 use super::blocking;
-use super::music::VoiceParams;
 use crate::calibration::CalibrationStep;
 use crate::error::AppError;
 use crate::state::AppState;
@@ -60,6 +59,15 @@ pub struct VoiceSummary {
     pub takes: usize,
     /// Mappings this voice cannot be played through.
     pub refusals: Vec<Refusal>,
+}
+
+/// Query string of `GET /api/voice`, beside the knobs.
+#[derive(Debug, Deserialize)]
+pub struct VoiceParams {
+    /// Recording to derive the scale and timbre from. Absent lets
+    /// `crate::voice::calibrate` choose; present is how a listener disagrees.
+    #[serde(default)]
+    pub calibration: Option<String>,
 }
 
 /// `GET /api/voice` — the scale and tonic the speaker's takes imply.

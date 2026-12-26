@@ -112,11 +112,6 @@ impl Mapping {
                 .map(|why| format!("{} cannot be played from this voice: {why}", self.label())),
         }
     }
-
-    /// This mapping alone.
-    pub fn score(self, vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
-        score(&[self], vp, voice, params)
-    }
 }
 
 /// The first two mappings asked for that make the same material, and so cannot both
@@ -151,7 +146,17 @@ pub fn score(chosen: &[Mapping], vp: &Voiceprint, voice: &Voice, params: Params)
             Mapping::Notes => score.events = notes::compose(vp, voice, &heard, &params),
         }
     }
-    at_pace(score, params.pace)
+    at_pace(at_height(score, params.height), params.pace)
+}
+
+/// The same piece, whole octaves higher or lower.
+fn at_height(mut score: Score, octaves: f32) -> Score {
+    let by = 2f32.powf(octaves.round());
+    let lines = score.field.iter_mut().flat_map(|f| &mut f.voices).flatten();
+    for hz in lines.chain(score.events.iter_mut().map(|e| &mut e.hz)) {
+        *hz *= by;
+    }
+    score
 }
 
 /// The same piece, `pace` times as fast. What moves is when things happen: a bell

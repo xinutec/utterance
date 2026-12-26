@@ -41,6 +41,7 @@ const CONTROLS: Controls = {
   knobs: [knob("bind")],
   mappings: [mapping("tonnetz")],
   moods: [{ name: "Choir", about: "", settings: "mapping=tonnetz" }],
+  roles: [{ name: "Bass", about: "", settings: "mapping=field&height=-1" }],
 };
 
 /** A failure shaped the way `recordings-api` really rejects. */

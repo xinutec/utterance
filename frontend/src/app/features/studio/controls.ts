@@ -38,12 +38,12 @@ export class Controls {
   readonly mappings = computed(() =>
     this.table.mappings().map((m) => ({ ...m, icon: ICONS[m.name] })),
   );
-  readonly playing = computed(() => [...this.state.settings().mapping]);
-  readonly scale = computed(() => this.state.piece()?.scale ?? []);
+  readonly playing = computed(() => [...this.state.part().mapping]);
+  readonly scale = computed(() => this.state.music()?.[this.state.selected()]?.part.scale ?? []);
   /** What the mappings chosen do, in their own words. */
   readonly about = computed(() =>
     this.mappings()
-      .filter((m) => this.state.settings().mapping.includes(m.name))
+      .filter((m) => this.state.part().mapping.includes(m.name))
       .map((m) => m.about)
       .join(" "),
   );

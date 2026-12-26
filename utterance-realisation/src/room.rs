@@ -8,7 +8,7 @@ use rustfft::{Fft, FftPlanner};
 use crate::perform::{Noise, RENDER_RATE};
 
 /// How long the room rings, in seconds, and how long it takes to fall 60 dB.
-const LENGTH_S: f32 = 2.6;
+pub const LENGTH_S: f32 = 2.6;
 const DECAY_S: f32 = 2.2;
 
 /// Before the first echo: far enough off that the notes stay in front of it.

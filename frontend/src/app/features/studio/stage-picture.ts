@@ -1,6 +1,6 @@
 /** Drawing a moment of a piece: what sounds now, what is coming and what has been. */
 
-import { type Look, type Spark, type Star, tint } from "./look";
+import { type Bar, type Look, type Palette, type Spark, type Star, tint } from "./look";
 
 /** Where the present is, from the left: more of what is coming than of what has been. */
 const PRESENT = 0.36;
@@ -50,8 +50,47 @@ export function drawVeil(ctx: CanvasRenderingContext2D, width: number, height: n
   ctx.fillRect(0, 0, width, height);
 }
 
+/** The sky lights up around the present with how loud it is there. */
+export function drawGlow(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  look: Look,
+  now: number,
+  strength: number,
+): void {
+  const presentX = Math.round(width * PRESENT);
+  const loud = look.ribbons.map((ribbon) => sample(ribbon.width, now / look.stepS));
+  const glow = 0.25 + sum(loud) / Math.max(1, loud.length);
+  const light = ctx.createRadialGradient(presentX, height * 0.6, 0, presentX, height * 0.6, height * 1.1);
+  light.addColorStop(0, tint(colourAt(look, now), 0.2 * Math.min(1, glow) * strength, 0, look.palette));
+  light.addColorStop(1, tint(colourAt(look, now), 0, 0, look.palette));
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.fillStyle = light;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+}
+
+/** The present: a line of light. */
+export function drawPresent(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  const line = ctx.createLinearGradient(0, 0, 0, height);
+  line.addColorStop(0, "rgb(255 255 255 / 0)");
+  line.addColorStop(0.3, "rgb(255 255 255 / 0.32)");
+  line.addColorStop(0.8, "rgb(255 255 255 / 0.32)");
+  line.addColorStop(1, "rgb(255 255 255 / 0)");
+  ctx.fillStyle = line;
+  ctx.fillRect(Math.round(width * PRESENT) - 0.5, 0, 1, height);
+}
+
+/** Seconds of a piece in view before the present, and after it. */
+export function inView(width: number): { readonly before: number; readonly after: number } {
+  const present = Math.round(width * PRESENT);
+  return { before: present / PIXELS_PER_SECOND, after: (width - present) / PIXELS_PER_SECOND };
+}
+
 /**
- * A piece on a stage of one size. What does not move but only goes by is drawn once,
+ * Once through a part, on a stage of one size. What does not move but only goes by is drawn once,
  * in strips, and laid down again at every frame; what lights up as it is reached is
  * drawn on top. Drawing all of it every time took a phone longer than a frame lasts.
  */
@@ -62,6 +101,8 @@ export class Picture {
 
   constructor(
     readonly look: Look,
+    /** The pitches it is drawn for: all of the piece's, and not only its own. */
+    private readonly range: Readonly<View>,
     readonly width: number,
     readonly height: number,
     readonly density: number,
@@ -71,15 +112,16 @@ export class Picture {
     this.scale = (Math.min(width, height) / 325) ** 0.8;
   }
 
-  /** Whether this is a picture of that piece at that size. */
-  shows(look: Look, width: number, height: number, density: number): boolean {
-    return look === this.look && width === this.width && height === this.height && density === this.density;
+  /** Whether this is a picture of that, among those pitches, at that size. */
+  shows(look: Look, { low, high }: Readonly<View>, width: number, height: number, density: number): boolean {
+    const alike = low === this.range.low && high === this.range.high;
+    return look === this.look && alike && width === this.width && height === this.height && density === this.density;
   }
 
   /**
-   * Draw what lights up at the moment `now` seconds in. `sounding` lights the present,
-   * `lively` lets things move that nobody moved, and `presence` below 1 is a piece on
-   * its way in or out.
+   * Draw what lights up at the moment `now` seconds in, every voice at its height on the
+   * present. `sounding` lights it, `lively` lets things move that nobody moved, and
+   * `presence` below 1 is a soft part, or one on its way in or out.
    */
   light(
     ctx: CanvasRenderingContext2D,
@@ -100,14 +142,6 @@ export class Picture {
     // Light on light is brighter, so voices that cross shine there.
     ctx.globalCompositeOperation = "lighter";
 
-    // The sky lights up around the present with how loud it is there.
-    const glow = sounding ? 0.25 + sum(loud) / Math.max(1, loud.length) : 0.25;
-    const light = ctx.createRadialGradient(presentX, height * 0.6, 0, presentX, height * 0.6, height * 1.1);
-    light.addColorStop(0, tint(colour, 0.2 * Math.min(1, glow)));
-    light.addColorStop(1, tint(colour, 0));
-    ctx.fillStyle = light;
-    ctx.fillRect(0, 0, width, height);
-
     for (const star of look.strikes) {
       const age = now - star.at;
       if (age < 0 || age > star.rings) continue;
@@ -115,9 +149,9 @@ export class Picture {
       const [cx, cy] = [x(star.at), y(star.pitch)];
       const lit = Math.exp((-3.5 * age) / star.rings);
       if (cx < -20 && lit < 0.05) continue;
-      dot(ctx, cx, cy, size, star.colour, lit);
+      dot(ctx, cx, cy, size, star.colour, lit, look.palette);
       if (lively && age < 1) {
-        ctx.strokeStyle = tint(star.colour, 0.55 * (1 - age) ** 2, 0.4);
+        ctx.strokeStyle = tint(star.colour, 0.55 * (1 - age) ** 2, 0.4, look.palette);
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(cx, cy, size + 26 * Math.sqrt(age) * star.size, 0, 2 * Math.PI);
@@ -129,33 +163,24 @@ export class Picture {
         if (now >= spark.at && now < spark.at + spark.lasts + 0.08) scatter(ctx, spark, x(spark.at), height, 0.8);
       }
     }
-
-    // The present: a line of light, and every voice at its height upon it.
-    const line = ctx.createLinearGradient(0, 0, 0, height);
-    line.addColorStop(0, "rgb(255 255 255 / 0)");
-    line.addColorStop(0.3, "rgb(255 255 255 / 0.32)");
-    line.addColorStop(0.8, "rgb(255 255 255 / 0.32)");
-    line.addColorStop(1, "rgb(255 255 255 / 0)");
-    ctx.fillStyle = line;
-    ctx.fillRect(presentX - 0.5, 0, 1, height);
     look.ribbons.forEach((ribbon, v) => {
       const strength = loud[v] ?? 0;
       if (strength < 0.03) return;
-      dot(ctx, presentX, y(sample(ribbon.pitch, place)), (1.4 + 5 * strength) * scale, colour, 1);
+      dot(ctx, presentX, y(sample(ribbon.pitch, place)), (1.4 + 5 * strength) * scale, colour, 1, look.palette);
     });
     ctx.restore();
   }
 
   /** Lay down what goes by, as it lies at the moment `now` seconds in. */
   lay(ctx: CanvasRenderingContext2D, view: View, now: number, presence: number): void {
-    const { width, height, look } = this;
+    const { width, height, range } = this;
     const left = now * PIXELS_PER_SECOND - Math.round(width * PRESENT);
     const first = Math.max(0, Math.floor(left / STRIP_PX));
     const last = Math.min(this.count - 1, Math.floor((left + width) / STRIP_PX));
     // The strips were drawn with all of the piece in view; the view may be on its way
     // there from the piece before.
-    const stretch = (look.high - look.low) / (view.high - view.low);
-    const top = heightOf(look.low, view, height) - stretch * heightOf(look.low, look, height);
+    const stretch = (range.high - range.low) / (view.high - view.low);
+    const top = heightOf(range.low, view, height) - stretch * heightOf(range.low, range, height);
     ctx.save();
     ctx.globalAlpha = presence;
     ctx.globalCompositeOperation = "lighter";
@@ -178,7 +203,7 @@ export class Picture {
     const ctx = strip.getContext("2d");
     if (ctx) {
       ctx.setTransform(this.density, 0, 0, this.density, 0, 0);
-      drawStrip(ctx, this.look, i * STRIP_PX, this.height, this.scale);
+      drawStrip(ctx, this.look, this.range, i * STRIP_PX, this.height, this.scale);
     }
     this.strips.set(i, strip);
     // The one farthest from here goes first.
@@ -193,37 +218,38 @@ export class Picture {
 function drawStrip(
   ctx: CanvasRenderingContext2D,
   look: Look,
+  range: Readonly<View>,
   left: number,
   height: number,
   scale: number,
 ): void {
   ctx.globalCompositeOperation = "lighter";
   look.ribbons.forEach((_, v) => {
-    drawRibbon(ctx, look, v, left, height, scale);
+    drawRibbon(ctx, look, v, range, left, height, scale);
   });
   const x = (at: number): number => at * PIXELS_PER_SECOND - left;
   for (const star of look.strikes) {
     const trail = Math.min(star.rings * 0.35, 3) * PIXELS_PER_SECOND;
     const cx = x(star.at);
     if (cx > STRIP_PX + 20 || cx + trail < -20) continue;
-    const cy = heightOf(star.pitch, look, height);
+    const cy = heightOf(star.pitch, range, height);
     const size = starSize(star, scale);
     const paint = ctx.createLinearGradient(cx, 0, cx + trail, 0);
-    paint.addColorStop(0, tint(star.colour, 0.45, 0.2));
-    paint.addColorStop(1, tint(star.colour, 0));
+    paint.addColorStop(0, tint(star.colour, 0.45, 0.2, look.palette));
+    paint.addColorStop(1, tint(star.colour, 0, 0, look.palette));
     ctx.fillStyle = paint;
     ctx.beginPath();
     ctx.moveTo(cx, cy - size * 0.55);
     ctx.lineTo(cx + trail, cy);
     ctx.lineTo(cx, cy + size * 0.55);
     ctx.fill();
-    dot(ctx, cx, cy, size, star.colour, 0.6);
+    dot(ctx, cx, cy, size, star.colour, 0.6, look.palette);
   }
   for (const spark of look.sparks) {
     const cx = x(spark.at);
     if (cx < STRIP_PX && cx + spark.lasts * PIXELS_PER_SECOND + 4 > 0) scatter(ctx, spark, cx, height, 0.5);
   }
-  drawMelody(ctx, look, left, height);
+  drawMelody(ctx, look, range, left, height);
 }
 
 /** One voice, in strokes from haze to light. */
@@ -231,6 +257,7 @@ function drawRibbon(
   ctx: CanvasRenderingContext2D,
   look: Look,
   v: number,
+  range: Readonly<View>,
   left: number,
   height: number,
   scale: number,
@@ -243,7 +270,7 @@ function drawRibbon(
     const along = ctx.createLinearGradient(0, 0, STRIP_PX, 0);
     for (let i = 0; i <= 5; i++) {
       const at = (left + (i / 5) * STRIP_PX) / PIXELS_PER_SECOND;
-      along.addColorStop(i / 5, tint(colourAt(look, at), alpha, light));
+      along.addColorStop(i / 5, tint(colourAt(look, at), alpha, light, look.palette));
     }
     return along;
   };
@@ -271,7 +298,7 @@ function drawRibbon(
     }
     run.push({
       x,
-      y: heightOf(sample(ribbon.pitch, place), look, height),
+      y: heightOf(sample(ribbon.pitch, place), range, height),
       half: (0.6 + 5.4 * loud) * scale,
       breath: sample(look.breath, place),
     });
@@ -307,14 +334,20 @@ function band(
 const LEAP = 0.4;
 
 /** What the voice itself sang, through the music it became. */
-function drawMelody(ctx: CanvasRenderingContext2D, look: Look, left: number, height: number): void {
-  const each = look.durationS / Math.max(1, look.melody.length);
+function drawMelody(
+  ctx: CanvasRenderingContext2D,
+  look: Look,
+  range: Readonly<View>,
+  left: number,
+  height: number,
+): void {
+  const each = look.melodyS / Math.max(1, look.melody.length);
   const first = Math.max(0, Math.floor(left / PIXELS_PER_SECOND / each) - 1);
   const last = Math.ceil((left + STRIP_PX) / PIXELS_PER_SECOND / each) + 1;
   ctx.lineWidth = 1.5;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.strokeStyle = "rgb(255 255 255 / 0.75)";
+  ctx.strokeStyle = `rgb(255 255 255 / ${look.leads ? 0.75 : 0.3})`;
   ctx.beginPath();
   // Where the line has got to, or nowhere.
   let before = NaN;
@@ -322,7 +355,7 @@ function drawMelody(ctx: CanvasRenderingContext2D, look: Look, left: number, hei
     const pitch = look.melody[i] ?? NaN;
     if (!Number.isNaN(pitch)) {
       const x = (i + 0.5) * each * PIXELS_PER_SECOND - left;
-      const y = heightOf(pitch, look, height);
+      const y = heightOf(pitch, range, height);
       if (Math.abs(pitch - before) < LEAP) ctx.lineTo(x, y);
       else ctx.moveTo(x, y);
     }
@@ -359,15 +392,16 @@ function dot(
   size: number,
   colour: number,
   strength: number,
+  palette: Palette,
 ): void {
   const halo = ctx.createRadialGradient(x, y, 0, x, y, size * 3.2);
-  halo.addColorStop(0, tint(colour, 0.6 * strength, 0.3));
-  halo.addColorStop(1, tint(colour, 0));
+  halo.addColorStop(0, tint(colour, 0.6 * strength, 0.3, palette));
+  halo.addColorStop(1, tint(colour, 0, 0, palette));
   ctx.fillStyle = halo;
   ctx.beginPath();
   ctx.arc(x, y, size * 3.2, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.fillStyle = tint(colour, 0.9 * strength, 0.75);
+  ctx.fillStyle = tint(colour, 0.9 * strength, 0.75, palette);
   ctx.beginPath();
   ctx.arc(x, y, size, 0, 2 * Math.PI);
   ctx.fill();
@@ -389,20 +423,22 @@ function sample(curve: Float32Array, place: number): number {
   return from + ((curve[i + 1] ?? from) - from) * (place - i);
 }
 
-/** The whole piece in one row, `lit` as it is once it has been heard. */
+/** All of a piece in one row, `lit` as it is once it has been heard. */
 export function drawBars(
   ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  look: Look,
+  { width, top, height }: { width: number; top: number; height: number },
+  bars: readonly Bar[],
+  palette: Palette,
   lit: boolean,
 ): void {
-  const each = width / Math.max(1, look.bars.length);
-  look.bars.forEach(({ height: loud, colour }, i) => {
-    const tall = Math.max(1.5, loud * (height - 4));
-    ctx.fillStyle = tint(colour, lit ? 1 : 0.38, lit ? 0.15 : 0);
+  const each = width / Math.max(1, bars.length);
+  bars.forEach(({ height: loud, colour }, i) => {
+    // Where a part rests there is nothing, and not a row of dots.
+    if (loud < 0.01) return;
+    const tall = Math.max(1.5, loud * height);
+    ctx.fillStyle = tint(colour, lit ? 1 : 0.38, lit ? 0.15 : 0, palette);
     ctx.beginPath();
-    ctx.roundRect(i * each + each * 0.2, (height - tall) / 2, each * 0.6, tall, each * 0.3);
+    ctx.roundRect(i * each + each * 0.2, top + (height - tall) / 2, each * 0.6, tall, each * 0.3);
     ctx.fill();
   });
 }

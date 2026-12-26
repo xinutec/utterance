@@ -1,11 +1,12 @@
-//! An arrangement played into samples: oscillators, a filter and a room, with
-//! nothing left to decide.
+//! A piece played into samples: oscillators, a filter and a room, with nothing left to
+//! decide.
 //!
 //! A stretch of a few seconds at a time, and handed over before the next is begun: a
 //! song slowed down five times is half an hour long, and whole it would take more
 //! memory than the server has.
 
 use crate::arrange::{Arrangement, Breath, Burst, Chorus, HARMONICS, Line, Strike, blend};
+use crate::piece::Piece;
 use crate::room::{self, Room};
 
 /// Rate everything is rendered at: what every browser and player expects.
@@ -38,77 +39,124 @@ pub struct Stereo {
     pub right: Vec<f32>,
 }
 
-/// Play an arrangement. The same one gives the same samples.
-pub fn perform(piece: &Arrangement) -> Stereo {
+/// Play `seconds` of a piece. The same one gives the same samples.
+pub fn perform(piece: &Piece, seconds: f32) -> Stereo {
     let mut whole = Stereo::default();
-    for stretch in stretches(piece) {
+    for stretch in stretches(piece, seconds) {
         whole.left.extend(stretch.left);
         whole.right.extend(stretch.right);
     }
     whole
 }
 
-/// Samples a piece is long, in each ear.
-pub fn length(piece: &Arrangement) -> usize {
-    (piece.duration_s.max(0.0) * RATE).ceil() as usize
+/// Samples in so many seconds, in each ear.
+pub fn length(seconds: f32) -> usize {
+    (seconds.max(0.0) * RATE).ceil() as usize
 }
 
-/// Play an arrangement a stretch at a time: together, what [`perform`] gives.
-pub fn stretches(piece: &Arrangement) -> impl Iterator<Item = Stereo> + '_ {
-    let tables = tables(&piece.waves, &piece.phases);
+/// Play a piece a stretch at a time: together, what [`perform`] gives.
+pub fn stretches(piece: &Piece, seconds: f32) -> impl Iterator<Item = Stereo> + '_ {
     let mut rooms = room::echoes().each_ref().map(|echo| Room::new(echo));
-    let mut voices: Vec<Voice> = piece
-        .chorus
-        .iter()
-        .flat_map(|chorus| chorus.lines.iter().map(|_| Voice::default()))
-        .collect();
-    let mut air = Air::default();
-    let mut ahead = Ahead::of(length(piece));
+    let end = length(seconds);
+    // The last to begin first, to be taken off the end.
+    let mut waiting: Vec<_> = piece.rounds().collect();
+    waiting.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut playing: Vec<Playing> = Vec::new();
+    let mut at = 0;
 
     std::iter::from_fn(move || {
-        let from = ahead.at;
-        let to = (from + rooms[0].stretch()).min(ahead.end);
+        let from = at;
+        let to = (from + rooms[0].stretch()).min(end);
         if from == to {
             return None;
         }
+        at = to;
+        while let Some((start_s, plays, gain)) = waiting.pop_if(|next| sample_at(next.0) < to) {
+            playing.push(Playing::new(plays, sample_at(start_s), end, gain));
+        }
+        // What is heard of the notes themselves, and what goes out into the room.
+        let silence = || [vec![0.0f32; to - from], vec![0.0f32; to - from]];
+        let (mut near, mut far) = (silence(), silence());
+        for part in &mut playing {
+            let begins = part.start.max(from) - from;
+            let notes = part.until(to);
+            for (ear, notes) in [&notes.left, &notes.right].into_iter().enumerate() {
+                let into = near[ear][begins..].iter_mut().zip(&mut far[ear][begins..]);
+                for ((near, far), x) in into.zip(notes) {
+                    *near += part.piece.dry * part.gain * x;
+                    *far += part.piece.wet * part.gain * x;
+                }
+            }
+        }
+        playing.retain(|part| part.ahead.at < part.ahead.end);
+
+        let [left, right] = &mut rooms;
+        let heard = |near: &[f32], far: &[f32], room: &mut Room| -> Vec<f32> {
+            let answer = room.answer(far);
+            near.iter()
+                .zip(&answer)
+                .map(|(x, y)| rounded(x + y))
+                .collect()
+        };
+        Some(Stereo {
+            left: heard(&near[0], &far[0], left),
+            right: heard(&near[1], &far[1], right),
+        })
+    })
+}
+
+/// One time through an arrangement, as far as it has got.
+struct Playing<'a> {
+    piece: &'a Arrangement,
+    gain: f32,
+    /// The sample of the whole at which it begins; everything else here counts from it.
+    start: usize,
+    tables: Vec<Vec<Vec<f32>>>,
+    voices: Vec<Voice>,
+    air: Air,
+    ahead: Ahead,
+}
+
+impl<'a> Playing<'a> {
+    fn new(piece: &'a Arrangement, start: usize, end: usize, gain: f32) -> Self {
+        let lines = piece.chorus.iter().flat_map(|chorus| &chorus.lines);
+        Self {
+            piece,
+            gain,
+            start,
+            tables: tables(&piece.waves, &piece.phases),
+            voices: lines.map(|_| Voice::default()).collect(),
+            air: Air::default(),
+            // Bells ring on after the last note, for as long as anything does.
+            ahead: Ahead::of(length(piece.sounds_s()).min(end - start)),
+        }
+    }
+
+    /// The notes from where it had got to until sample `until` of the whole.
+    fn until(&mut self, until: usize) -> Stereo {
+        let Self { piece, ahead, .. } = self;
+        let from = ahead.at;
+        let to = (until - self.start).min(ahead.end);
         if let Some(chorus) = &piece.chorus {
-            for (line, voice) in chorus.lines.iter().zip(&mut voices) {
-                sing(&mut ahead, line, chorus, &tables, voice, to);
+            for (line, voice) in chorus.lines.iter().zip(&mut self.voices) {
+                sing(ahead, line, chorus, &self.tables, voice, to);
             }
             if let Some(breath) = &chorus.breath {
-                breathe(&mut ahead, breath, chorus.step_s, &mut air, to);
+                breathe(ahead, breath, chorus.step_s, &mut self.air, to);
             }
         }
         // What begins in this stretch, all of it: the end waits its turn.
         let begins = |start_s: f32| (from..to).contains(&sample_at(start_s));
         for strike in piece.strikes.iter().filter(|s| begins(s.start_s)) {
-            ring(&mut ahead, strike, &tables);
+            ring(ahead, strike, &self.tables);
         }
         for (i, burst) in piece.bursts.iter().enumerate() {
             if begins(burst.start_s) {
-                hiss(&mut ahead, burst, i);
+                hiss(ahead, burst, i);
             }
         }
-
-        let [left, right] = &mut rooms;
-        let notes = ahead.take(to);
-        let heard = |channel: Vec<f32>, room: &mut Room| -> Vec<f32> {
-            let answer = if piece.wet > 0.0 {
-                room.answer(&channel)
-            } else {
-                vec![0.0; channel.len()]
-            };
-            channel
-                .iter()
-                .zip(&answer)
-                .map(|(x, y)| rounded(piece.dry * x + piece.wet * y))
-                .collect()
-        };
-        Some(Stereo {
-            left: heard(notes.left, left),
-            right: heard(notes.right, right),
-        })
-    })
+        ahead.take(to)
+    }
 }
 
 /// Which sample a moment is.
@@ -119,7 +167,7 @@ fn sample_at(seconds: f32) -> usize {
 /// Samples being worked out: those from `at` on, which nobody has had yet.
 struct Ahead {
     at: usize,
-    /// Where the piece ends.
+    /// Where there is nothing more to come.
     end: usize,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -135,7 +183,7 @@ impl Ahead {
         }
     }
 
-    /// Both ears between two samples of the piece, as far as it goes. Nothing before
+    /// Both ears between two samples, as far as there are any. Nothing before
     /// `at`, which is gone.
     fn both(&mut self, from: usize, to: usize) -> impl Iterator<Item = (&mut f32, &mut f32)> {
         let to = to.clamp(self.at, self.end) - self.at;

@@ -73,10 +73,13 @@ export class RecordingsStore {
     });
   }
 
+  /** Send again what did not get through: nobody can sing the same thing twice. */
+  readonly again = signal<(() => void) | null>(null);
+
   /** Store a take; `stored` hears its id, to go there. */
   upload(wav: Blob, label: string, role: Role = "material", stored?: (id: string) => void): void {
     this.busy.set(true);
-    this.error.set(null);
+    this.clearError();
     this.api.upload(wav, label, role).subscribe({
       next: (meta) => {
         this.busy.set(false);
@@ -87,6 +90,9 @@ export class RecordingsStore {
       },
       error: (err: unknown) => {
         this.fail(err);
+        this.again.set(() => {
+          this.upload(wav, label, role, stored);
+        });
       },
     });
   }
@@ -155,6 +161,7 @@ export class RecordingsStore {
 
   clearError(): void {
     this.error.set(null);
+    this.again.set(null);
   }
 
   private fail(err: unknown): void {

@@ -35,11 +35,15 @@
   height: clamp(11rem, 32dvh, 26rem);
 }
 
-.page {
+.page,
+.shaping {
   display: grid;
   gap: 1.25rem;
   // Children scroll sideways within themselves and must not widen the page.
   grid-template-columns: minmax(0, 1fr);
+}
+
+.page {
   max-width: 76rem;
   margin: 0 auto;
   padding: 1rem var(--page-edge) 3rem;

@@ -3,14 +3,20 @@ import { describe, expect, it } from "vitest";
 import type { Knob, KnobName, MappingChoice } from "../../models";
 import {
   INITIAL_SETTINGS,
+  type Joined,
+  MOST_PARTS,
   type Settings,
   audible,
+  gains,
   knobValue,
+  mostRounds,
+  onlyPart,
   parseSettings,
   settingsQuery,
   surprise,
   withKnob,
   withMappings,
+  withPart,
 } from "./settings";
 
 const knob = (name: KnobName, value: number, rest: Partial<Knob> = {}): Knob => ({
@@ -39,6 +45,17 @@ const MAPPINGS: MappingChoice[] = [
   { name: "tonnetz", label: "Lattice", makes: "texture", about: "" },
   { name: "notes", label: "Notes", makes: "events", about: "" },
 ];
+
+/** Bells over the first part, in their own time. */
+const BELLS: Joined = {
+  take: "5eb839cf530b5bcb",
+  mapping: ["notes"],
+  knobs: { drift: 0.5 },
+  level: 0.7,
+  muted: false,
+  at: 0.25,
+  returns: "freely",
+};
 
 describe("settingsQuery", () => {
   it("asks for the mapping and nothing else when nothing has been moved", () => {
@@ -103,8 +120,26 @@ describe("parseSettings", () => {
       mapping: ["tonnetz"],
       calibration: "3c42eea98f207a41",
       knobs: { bind: 0, drift: 0.5 },
+      level: 0.8,
+      muted: true,
+      rounds: 6,
+      over: [BELLS, { ...BELLS, at: 0, level: 1, returns: "together", knobs: {} }],
     };
     expect(parseSettings(settingsQuery(settings, KNOBS), KNOBS, MAPPINGS)).toEqual(settings);
+  });
+
+  it("leaves out a part of no take, and more than there can be", () => {
+    const part = `part=${encodeURIComponent("take=a&mapping=field")}`;
+    expect(parseSettings("mapping=field&part=mapping%3Dfield", KNOBS, MAPPINGS).over).toEqual([]);
+    const crowd = Array.from({ length: 20 }, () => part).join("&");
+    expect(parseSettings(crowd, KNOBS, MAPPINGS).over).toHaveLength(MOST_PARTS - 1);
+  });
+
+  it("holds what a link says about time and loudness to what there can be", () => {
+    const part = encodeURIComponent("take=a&at=-3&level=9&returns=whenever");
+    const { rounds, over } = parseSettings(`rounds=1e9&part=${part}`, KNOBS, MAPPINGS);
+    expect(rounds).toBe(100);
+    expect(over[0]).toMatchObject({ at: 0, level: 1, returns: "together" });
   });
 
   it("leaves a link alone when it is opened and written straight back", () => {
@@ -158,6 +193,43 @@ describe("parseSettings", () => {
   });
 });
 
+describe("parts", () => {
+  const settings: Settings = { ...INITIAL_SETTINGS, rounds: 6, over: [BELLS] };
+
+  it("changes one and leaves the other alone", () => {
+    const first = withPart(settings, 0, (part) => withKnob(part, BIND, 0));
+    expect(first.knobs).toEqual({ bind: 0 });
+    expect(first.over).toEqual([BELLS]);
+    const second = withPart(settings, 1, (part) => withKnob(part, BIND, 0));
+    expect(second.knobs).toEqual({});
+    expect(second.over[0]).toEqual({ ...BELLS, knobs: { drift: 0.5, bind: 0 } });
+  });
+
+  it("asks for the same when only how loud it is has changed", () => {
+    const query = (from: Settings, which: number): string => settingsQuery(onlyPart(from, which), KNOBS);
+    const softer = withPart(settings, 1, (part) => ({ ...part, level: 0.2, muted: true }));
+    for (const which of [0, 1]) expect(query(softer, which)).toBe(query(settings, which));
+    // And the first does not depend on what is played over it.
+    expect(query(settings, 0)).toBe("mapping=field&rounds=6");
+  });
+
+  it("is as loud together as one alone, and muting one leaves the others as they were", () => {
+    const [first = 0, second = 0] = gains(settings);
+    expect(first ** 2 + second ** 2).toBeCloseTo(1);
+    expect(second / first).toBeCloseTo(0.7);
+    expect(gains({ ...settings, muted: true })).toEqual([0, second]);
+    expect(gains(INITIAL_SETTINGS)).toEqual([1]);
+  });
+});
+
+describe("mostRounds", () => {
+  it("is what fits in half an hour, and once at least", () => {
+    expect(mostRounds(22.5)).toBe(80);
+    expect(mostRounds(1)).toBe(100);
+    expect(mostRounds(4000)).toBe(1);
+  });
+});
+
 describe("withMappings", () => {
   const playing = (...mapping: Settings["mapping"]): Settings => ({ ...INITIAL_SETTINGS, mapping });
 
@@ -205,7 +277,7 @@ describe("surprise", () => {
   it("lands somewhere a link could: on published names, in range, on the grid", () => {
     const hidden = knob("hold", 1, { primary: false });
     for (let seed = 1; seed < 300; seed++) {
-      const settings = surprise([...KNOBS, hidden], MAPPINGS, die(seed));
+      const settings = { ...INITIAL_SETTINGS, ...surprise([...KNOBS, hidden], MAPPINGS, die(seed)) };
       const written = settingsQuery(settings, KNOBS);
       expect(settingsQuery(parseSettings(written, KNOBS, MAPPINGS), KNOBS)).toBe(written);
       // What nobody sees moving, it leaves alone.
@@ -218,7 +290,10 @@ describe("surprise", () => {
 
   it("is a surprise", () => {
     const seen = new Set(
-      Array.from({ length: 40 }, (_, i) => settingsQuery(surprise(KNOBS, MAPPINGS, die(i + 1)), KNOBS)),
+      Array.from({ length: 40 }, (_, i) => {
+        const somewhere = surprise(KNOBS, MAPPINGS, die(i + 1));
+        return settingsQuery({ ...INITIAL_SETTINGS, ...somewhere }, KNOBS);
+      }),
     );
     expect(seen.size).toBeGreaterThan(30);
   });

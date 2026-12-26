@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { concatBlocks, decodeStereo, encodeWav } from "./wav";
+import { concatBlocks, decodeStereo, encodeWav, heardIn } from "./wav";
 
 /** Read the encoded blob back as a DataView so the bytes can be asserted on. */
 async function bytes(blob: Blob): Promise<DataView> {
@@ -100,5 +100,28 @@ describe("concatBlocks", () => {
 
   it("handles no blocks at all", () => {
     expect(concatBlocks([]).length).toBe(0);
+  });
+});
+
+describe("heardIn", () => {
+  const RATE = 1000;
+  /** Seconds of a tone at each of these levels in turn. */
+  const sound = (...levels: readonly number[]): Float32Array =>
+    Float32Array.from({ length: levels.length * RATE }, (_, i) => (levels[Math.floor(i / RATE)] ?? 0) * Math.sin(i));
+
+  it("leaves out the silence before and after, but for a breath of it", () => {
+    const { from, to } = heardIn(sound(0, 0.001, 0.5, 0, 0.3, 0.001, 0), RATE);
+    expect(from / RATE).toBeCloseTo(1.92, 1);
+    expect(to / RATE).toBeCloseTo(5.08, 1);
+  });
+
+  it("goes by the loudest moment, so a soft voice is not silence", () => {
+    const { from, to } = heardIn(sound(0.00001, 0.004, 0.00001), RATE);
+    expect([from, to].map((at) => Math.round(at / RATE))).toEqual([1, 2]);
+  });
+
+  it("leaves a recording of nothing as it is", () => {
+    expect(heardIn(sound(0, 0), RATE)).toEqual({ from: 0, to: 2 * RATE });
+    expect(heardIn(new Float32Array(0), RATE)).toEqual({ from: 0, to: 0 });
   });
 });

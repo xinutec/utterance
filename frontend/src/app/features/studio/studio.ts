@@ -1,5 +1,6 @@
 import { Clipboard } from "@angular/cdk/clipboard";
 import { Location } from "@angular/common";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -16,7 +17,7 @@ import { MatButtonModule } from "@angular/material/button";
 import { MatExpansionModule } from "@angular/material/expansion";
 import { MatIconModule } from "@angular/material/icon";
 import { MatMenuModule } from "@angular/material/menu";
-import { Router, RouterLink } from "@angular/router";
+import { NavigationEnd, NavigationSkipped, Router, RouterLink } from "@angular/router";
 import { Dialogs, ScaffoldActions, scaffoldTitle } from "@xinutec/ui-scaffold";
 
 import { Player } from "../../audio/player";
@@ -27,7 +28,9 @@ import { Feedback } from "../../shared/feedback";
 import { NameDialog, type NameAsked } from "../../shared/name-dialog";
 import { Controls } from "./controls";
 import { Measured } from "./measured";
+import { colourOf } from "./look";
 import { Moods } from "./moods";
+import { Parts } from "./parts";
 import { Stage } from "./stage";
 import { StudioState } from "./studio-state";
 import { THEATRE, Theatre } from "./theatre";
@@ -48,6 +51,7 @@ import { Transport } from "./transport";
     MatMenuModule,
     Measured,
     Moods,
+    Parts,
     RouterLink,
     ScaffoldActions,
     Stage,
@@ -75,6 +79,9 @@ export class Studio {
   readonly take = computed(() => this.store.take(this.id()));
   readonly download = computed(() => this.api.renderUrl(this.id(), this.state.query()));
 
+  /** The part being shaped, by its colour on the stage. */
+  readonly colour = computed(() => colourOf(this.state.selected()));
+
   /** Whether the picture has the whole screen. */
   readonly watching = signal(false);
 
@@ -96,9 +103,15 @@ export class Studio {
     });
 
     // The address says what is playing, so a reload and a bookmark come back to it.
-    effect(() => {
-      if (this.state.id() === null) return;
-      this.location.replaceState(`/take/${this.id()}`, this.state.query());
+    const address = (): void => {
+      if (this.state.id() !== null) this.location.replaceState(`/take/${this.id()}`, this.state.query());
+    };
+    effect(address);
+    // A sheet has a place of its own in the history, and the router takes going back from
+    // it for going back to the address there was before it changed anything.
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      const there = event instanceof NavigationEnd || event instanceof NavigationSkipped;
+      if (there && event.url.startsWith(`/take/${this.id()}`)) address();
     });
 
     inject(DestroyRef).onDestroy(() => {

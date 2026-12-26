@@ -29,7 +29,7 @@
 
 <section class="device" aria-label="Player">
   <!-- Not drawn twice while it is on view in the theatre. -->
-  <app-stage class="stage" [piece]="watching() ? null : state.piece()" />
+  <app-stage class="stage" [music]="watching() ? null : state.music()" />
   <button matIconButton type="button" class="watch" aria-label="Fill the screen with it" (click)="watch()">
     <mat-icon>fullscreen</mat-icon>
   </button>
@@ -46,8 +46,16 @@
     </div>
   }
 
-  <app-moods />
-  <app-controls />
+  <app-parts />
+  <section
+    class="shaping"
+    [class.parted]="state.settings().over.length > 0"
+    [style.--part]="colour()"
+    aria-label="The part being shaped"
+  >
+    <app-moods />
+    <app-controls />
+  </section>
 
   <mat-expansion-panel>
     <mat-expansion-panel-header>

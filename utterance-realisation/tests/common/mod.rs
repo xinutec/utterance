@@ -6,10 +6,20 @@
 
 use utterance_mapping::score::{Event, Field, NoiseEvent, Score};
 use utterance_realisation::arrange::{Arrangement, Chorus, arrange};
-use utterance_realisation::perform::{RENDER_RATE, Stereo};
+use utterance_realisation::perform::{RENDER_RATE, Stereo, perform};
 
 /// Seconds between frames of every field here.
 const HOP_S: f32 = 0.01;
+
+/// One arrangement played by itself, for as long as it lasts.
+pub fn alone(piece: &Arrangement) -> Stereo {
+    perform(&piece.clone().into(), piece.duration_s)
+}
+
+/// A score played by itself.
+pub fn render(score: &Score) -> Stereo {
+    alone(&arrange(score))
+}
 
 /// A dry score with nothing in it.
 pub fn blank(duration_s: f32, palette: Vec<Vec<f32>>) -> Score {

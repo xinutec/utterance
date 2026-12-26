@@ -8,14 +8,15 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use utterance_analysis::voiceprint::Voiceprint;
 
-use super::{blocking, media, music};
+use super::{blocking, media};
 use crate::error::AppError;
+use crate::settings::Settings;
 use crate::state::AppState;
 use crate::store::{Kept, RecordingMeta, Role};
 
 /// Longest name a take or a kept setting may have, and longest settings.
 const MAX_NAME: usize = 120;
-const MAX_SETTINGS: usize = 2_000;
+const MAX_SETTINGS: usize = 8_000;
 
 /// Query string of `POST /api/recordings`.
 #[derive(Debug, Deserialize)]
@@ -177,7 +178,7 @@ pub async fn keep(
         return Err(AppError::BadRequest("those settings are too long".into()));
     }
     // Kept to be played again, so they must be playable now.
-    let settings = music::settings(&body.settings)?.in_full();
+    let settings = Settings::read(&body.settings)?.in_full();
     blocking(move || Ok(Json(app.store.keep(&id, &name, &settings)?))).await
 }
 

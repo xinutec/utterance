@@ -6,7 +6,6 @@ mod common;
 use common::*;
 use utterance_mapping::score::{Event, Score};
 use utterance_realisation::arrange::{Arrangement, arrange};
-use utterance_realisation::perform::perform;
 
 /// A dark tone and a bright one.
 fn palette() -> Vec<Vec<f32>> {
@@ -18,7 +17,7 @@ fn palette() -> Vec<Vec<f32>> {
 
 /// Loudness of a whole performance, in dB.
 fn loudness(piece: &Arrangement) -> f32 {
-    db(level(&perform(piece), 0.0, piece.duration_s))
+    db(level(&alone(piece), 0.0, piece.duration_s))
 }
 
 #[test]
@@ -62,7 +61,7 @@ fn every_consonant_is_as_loud_as_the_score_says() {
     .map(|(centre, width)| {
         let mut field = held(1.0, &[220.0]);
         field.gains[0][45..].fill(0.0);
-        let sound = perform(&arrange(&Score {
+        let sound = alone(&arrange(&Score {
             noise: vec![consonant(0.5, 0.45, centre, width)],
             ..sustained(field, vec![1.0])
         }));
@@ -206,7 +205,7 @@ fn a_voice_with_no_spectrum_makes_no_tone_and_still_has_consonants() {
     let piece = arrange(&score);
     assert!(piece.chorus.is_none() && piece.strikes.is_empty());
     assert_eq!(piece.bursts.len(), 1);
-    assert!(peak(&perform(&piece)) > 0.05);
+    assert!(peak(&alone(&piece)) > 0.05);
 }
 
 #[test]

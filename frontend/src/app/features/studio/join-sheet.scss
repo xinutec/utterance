@@ -1,0 +1,50 @@
+.sheet {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem 0.5rem 1rem;
+}
+
+h2 {
+  margin: 0;
+  font: var(--mat-sys-title-large);
+  text-align: center;
+}
+
+.roles {
+  display: flex;
+
+  mat-button-toggle {
+    flex: 1;
+    text-align: center;
+  }
+}
+
+.about,
+.hint {
+  margin: -0.5rem 0 0;
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant);
+  text-align: center;
+}
+
+.hint mat-icon {
+  margin-right: 0.25rem;
+  vertical-align: middle;
+}
+
+.takes {
+  max-height: 50dvh;
+  overflow-y: auto;
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+}
+
+.trouble {
+  margin: 0;
+  color: var(--mat-sys-error);
+}

@@ -90,6 +90,14 @@ strikes a note at every onset, and wherever the vowel slides to another. They ar
 alternatives over one voiceprint, to be heard alone or a texture and notes together,
 because the only way to judge any of them is against the others.
 
+**One take can play over another.** Then it keeps its own movement and takes its notes
+from the other: every note goes to the nearest one of the chord sounding there at that
+moment (`over.rs`). Sharing a voice's scale is not enough. Two takes go through it each
+their own way, and chords over chords were heard to go together no better than chords
+half a semitone apart; with the notes taken from the first, they go together as well as
+the first does alone (`tests/sound.rs`). It happens to a finished score, so no mapping
+knows of it and every one of them can be played over any other.
+
 Anything a mapping chooses that could reasonably be chosen differently belongs in
 `params::Params` and is reachable from the render URL — a constant can only be
 changed by editing and rebuilding, and these are meant to be swept by whoever is
@@ -117,10 +125,17 @@ line, filter noise and ring a room plays the same piece. Every piece comes out
 equally loud as a listener has it, room included (`loudness.rs`): pieces are compared
 by switching between them, and the louder of two always seems the better.
 
-There are two: `perform.rs` plays it into a file, and the page plays it live
+A **piece** is one or several parts that come round (`piece.rs`), and is measured by
+the first of them: it lasts so many of its rounds. A part over it returns with it, every
+round or every second or third, or in its own time, and then meets it somewhere else
+each time (`rounds.rs`). It would then be on other chords, so what it plays is arranged
+anew for every round. When each round starts and what it plays is settled here too: a
+player only starts them.
+
+There are two players: `perform.rs` plays a piece into a file, and the page plays it live
 (`frontend/src/app/audio/performance.ts`). They are held to each other by a few small
-arrangements, which Rust plays and writes down how loud and how bright each moment
-came out, and which the browser then has to match
+pieces, which Rust plays and writes down how loud and how bright each moment came out,
+and which the browser then has to match
 (`utterance-realisation/tests/performed.rs`, `frontend/e2e/performance.spec.ts`).
 
 Beside the chain, not in it, **hearing** (`utterance-hearing`) says whether two
@@ -151,6 +166,12 @@ shaped, and a slider is heard as it moves.
 - **What is drawn is what sounds.** The stage draws the arrangement: a ribbon for
   every voice, a light for every bell, the consonants above, and the melody the
   speaker spoke running through them.
+- **It is a loop to sing over.** The take of a page is the first part. Another one joins
+  in by a tap, or is sung while the music plays and comes back in the round where it was
+  sung. Each part is shaped by itself, with the same moods and sliders, and is its own
+  request: turning something in one leaves the others sounding, and only the first
+  changes them all, since they take their notes from it. All of them together are as
+  loud as one alone, so adding a part cannot win by being louder.
 
 ## The voiceprint
 

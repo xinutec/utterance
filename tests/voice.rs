@@ -119,7 +119,7 @@ async fn a_voice_that_cannot_make_chords_says_so_and_still_flows() {
         return;
     }
     assert_eq!(refusals[0]["mapping"], "tonnetz");
-    let piece = |mapping: &str| format!("/api/recordings/{id}/piece?mapping={mapping}");
+    let piece = |mapping: &str| format!("/api/recordings/{id}/part?mapping={mapping}");
     let refused = app.get(&piece("tonnetz")).await;
     assert_eq!(
         refused.refused(StatusCode::UNPROCESSABLE_ENTITY),

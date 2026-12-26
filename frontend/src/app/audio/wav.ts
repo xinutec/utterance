@@ -81,3 +81,31 @@ export function concatBlocks(blocks: readonly Float32Array[]): Float32Array {
   }
   return out;
 }
+
+/** What is quieter than this against the loudest moment is not singing, as an amplitude: 40 dB down. */
+const QUIET = 0.01;
+
+/** Seconds a level is taken over, and seconds left around what is heard. */
+const LEVEL_S = 0.02;
+const AROUND_S = 0.08;
+
+/**
+ * The part of a recording there is something in, as its first and last sample: before and
+ * after it is a hand on its way to a button.
+ */
+export function heardIn(samples: Float32Array, sampleRate: number): { from: number; to: number } {
+  const size = Math.max(1, Math.round(LEVEL_S * sampleRate));
+  const levels = Array.from({ length: Math.ceil(samples.length / size) }, (_, i) => {
+    const window = samples.subarray(i * size, (i + 1) * size);
+    return Math.sqrt(window.reduce((sum, x) => sum + x * x, 0) / window.length);
+  });
+  const least = QUIET * levels.reduce((most, level) => Math.max(most, level), 0);
+  const heard = (level: number): boolean => level > least;
+  const [first, last] = [levels.findIndex(heard), levels.length - 1 - [...levels].reverse().findIndex(heard)];
+  if (first < 0) return { from: 0, to: samples.length };
+  const around = Math.round(AROUND_S * sampleRate);
+  return {
+    from: Math.max(0, first * size - around),
+    to: Math.min(samples.length, (last + 1) * size + around),
+  };
+}

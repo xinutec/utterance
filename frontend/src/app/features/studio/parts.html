@@ -1,0 +1,73 @@
+@if (rows().length > 1) {
+  <h2>Parts</h2>
+  <ul class="parts">
+    @for (row of rows(); track row.which) {
+      @let shaped = row.which === state.selected();
+      <li class="part" [class.shaped]="shaped" [class.muted]="row.part.muted" [style.--part]="row.colour">
+        <div class="row">
+          <button type="button" class="choose" [attr.aria-pressed]="shaped" (click)="state.select(row.which)">
+            <span class="name">{{ row.name }}</span>
+            <span class="about">{{ row.about }}</span>
+          </button>
+          <button
+            matIconButton
+            type="button"
+            [attr.aria-label]="(row.part.muted ? 'Hear ' : 'Mute ') + row.name"
+            (click)="state.mute(row.which, !row.part.muted)"
+          >
+            <mat-icon>{{ row.part.muted ? "volume_off" : "volume_up" }}</mat-icon>
+          </button>
+          @if (row.joined) {
+            <button
+              matIconButton
+              type="button"
+              [attr.aria-label]="'Take out ' + row.name"
+              (click)="state.leave(row.which)"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          }
+        </div>
+        @if (shaped) {
+          <app-knob-row
+            [knob]="level"
+            [value]="row.part.level"
+            (turned)="state.balance(row.which, $event)"
+          />
+          @if (row.joined; as joined) {
+            <app-knob-row
+              [knob]="start()"
+              [value]="joined.at"
+              [words]="after"
+              (turned)="state.start(row.which, $event)"
+            />
+            <mat-button-toggle-group
+              class="returns"
+              hideSingleSelectionIndicator
+              aria-label="When it comes back"
+              [value]="joined.returns"
+              (change)="state.returns(row.which, $event.value)"
+            >
+              <mat-button-toggle value="together">With the first</mat-button-toggle>
+              <mat-button-toggle value="freely">In its own time</mat-button-toggle>
+            </mat-button-toggle-group>
+          }
+        }
+      </li>
+    }
+  </ul>
+  <app-knob-row [knob]="rounds()" [value]="state.settings().rounds" [words]="length" (turned)="state.lastFor($event)" />
+}
+
+<div class="more">
+  @if (canRecord) {
+    <button matButton="tonal" type="button" [disabled]="state.music() === null || state.full()" (click)="join(true)">
+      <mat-icon>mic</mat-icon>
+      Sing over it
+    </button>
+  }
+  <button matButton="tonal" type="button" [disabled]="state.music() === null || state.full()" (click)="join(false)">
+    <mat-icon>library_add</mat-icon>
+    Add a take
+  </button>
+</div>

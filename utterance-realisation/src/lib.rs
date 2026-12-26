@@ -25,12 +25,6 @@
 pub mod arrange;
 pub mod loudness;
 pub mod perform;
+pub mod piece;
 pub mod room;
 pub mod wav;
-
-use utterance_mapping::score::Score;
-
-/// Play a score.
-pub fn render(score: &Score) -> perform::Stereo {
-    perform::perform(&arrange::arrange(score))
-}

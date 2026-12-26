@@ -1,11 +1,14 @@
 import { Injectable, computed, signal } from "@angular/core";
 
-import { concatBlocks, encodeWav } from "./wav";
+import { useAudioFor } from "./session";
+import { concatBlocks, encodeWav, heardIn } from "./wav";
 
 /** A finished take, ready to upload. */
 export interface Take {
   readonly wav: Blob;
   readonly durationS: number;
+  /** Seconds of silence before it, which are not in it. */
+  readonly silenceS: number;
 }
 
 /** How much of the recent level is kept to draw, and how much sound is in a bar of it. */
@@ -63,12 +66,18 @@ export class Recorder {
     const { sampleRate } = capture.context;
     await this.close();
 
-    const samples = concatBlocks(capture.blocks);
-    if (samples.length === 0) return null;
+    const all = concatBlocks(capture.blocks);
+    if (all.length === 0) return null;
+    const { from, to } = heardIn(all, sampleRate);
+    const samples = all.subarray(from, to);
     // Clipping is not judged here. It is a property of the audio, so the
     // analyser measures it once for every take however it arrived — recorded
     // in this browser or uploaded as a file — and the UI reads that one answer.
-    return { wav: encodeWav(samples, sampleRate), durationS: samples.length / sampleRate };
+    return {
+      wav: encodeWav(samples, sampleRate),
+      durationS: samples.length / sampleRate,
+      silenceS: from / sampleRate,
+    };
   }
 
   /** Abandon a capture without producing a take. */
@@ -77,14 +86,20 @@ export class Recorder {
   }
 
   private async open(): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-    });
+    useAudioFor("play-and-record");
+    const stream = await navigator.mediaDevices
+      .getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      })
+      .catch((err: unknown) => {
+        useAudioFor("playback");
+        throw err;
+      });
     // No sampleRate constraint: let the device run natively and record whatever
     // it gives us. Asking the browser to convert adds a resampler we did not
     // write and cannot inspect, and the backend normalises the rate anyway.
@@ -134,6 +149,7 @@ export class Recorder {
     capture.node.disconnect();
     release(capture.stream);
     await capture.context.close();
+    useAudioFor("playback");
   }
 }
 

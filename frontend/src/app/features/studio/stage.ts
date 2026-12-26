@@ -12,11 +12,22 @@ import {
   viewChild,
 } from "@angular/core";
 
+import { type Music, durationOf } from "../../audio/music";
 import { Player } from "../../audio/player";
-import type { Piece } from "../../models";
+import type { Part } from "../../models";
 import { Clock } from "../../shared/clock.pipe";
-import { type Look, look } from "./look";
-import { PIXELS_PER_SECOND, Picture, drawBars, drawNight, drawVeil } from "./stage-picture";
+import { type Look, PartLook } from "./look";
+import {
+  PIXELS_PER_SECOND,
+  Picture,
+  type View,
+  drawBars,
+  drawGlow,
+  drawNight,
+  drawPresent,
+  drawVeil,
+  inView,
+} from "./stage-picture";
 
 /** One picture giving way to the next, as one sound does. */
 const DISSOLVE_MS = 220;
@@ -30,9 +41,30 @@ const SCRUB_MS = 90;
 /** Positions the overview can be set to: finer than any finger. */
 const PLACES = 1000;
 
+/** How plainly a part is drawn, from a muted one to the loudest there is. */
+const MUTED = 0.12;
+const SOFTEST = 0.4;
+
+/** A piece as it is shown. */
+interface Scene {
+  readonly parts: readonly { readonly look: PartLook; readonly presence: number }[];
+  readonly durationS: number;
+  readonly roundS: number;
+  readonly low: number;
+  readonly high: number;
+}
+
+/** Once through a part, somewhere in view. */
+interface InView {
+  readonly look: Look;
+  /** Seconds into it. */
+  readonly at: number;
+  readonly presence: number;
+}
+
 /**
- * The piece as it goes by: every voice a ribbon, with the present a third of the way
- * in. Tap to play and stop, pull to move through it.
+ * The piece as it goes by: every voice a ribbon, each part in colours of its own, with
+ * the present a third of the way in. Tap to play and stop, pull to move through it.
  */
 @Component({
   selector: "app-stage",
@@ -43,22 +75,40 @@ const PLACES = 1000;
 })
 export class Stage {
   readonly player = inject(Player);
-  readonly piece = input.required<Piece | null>();
+  readonly music = input.required<Music | null>();
 
   readonly places = PLACES;
   readonly place = computed(() =>
     Math.round((PLACES * this.player.at()) / (this.player.durationS() || 1)),
   );
 
-  private readonly look = computed(() => {
-    const piece = this.piece();
-    return piece && look(piece);
+  /** Parts as they look, for as long as somebody has them. */
+  private readonly looks = new WeakMap<Part, PartLook>();
+  private readonly scene = computed<Scene | null>(() => {
+    const music = this.music();
+    if (!music) return null;
+    const loudest = Math.max(...music.map(({ gain }) => gain)) || 1;
+    const parts = music.map(({ part, gain }, i) => ({
+      look: this.looked(part, i),
+      presence: gain > 0 ? SOFTEST + (1 - SOFTEST) * (gain / loudest) : MUTED,
+    }));
+    return {
+      parts,
+      durationS: durationOf(music),
+      roundS: music[0].part.roundS,
+      low: Math.min(...parts.map(({ look }) => look.low)),
+      high: Math.max(...parts.map(({ look }) => look.high)),
+    };
   });
   /** A piece in which nothing sings or rings: a night with no reason given looks broken. */
   readonly silent = computed(() => {
-    const look = this.look();
-    return look !== null && look.ribbons.length === 0 && look.strikes.length === 0;
+    const parts = this.scene()?.parts;
+    return parts?.every(({ look }) => {
+      const first = look.round(0);
+      return !first || (first.ribbons.length === 0 && first.strikes.length === 0);
+    });
   });
+  readonly lanes = computed(() => this.scene()?.parts.length ?? 1);
 
   private readonly picture = viewChild.required<ElementRef<HTMLCanvasElement>>("picture");
   private readonly overview = viewChild.required<ElementRef<HTMLCanvasElement>>("overview");
@@ -66,14 +116,14 @@ export class Stage {
   private frame = 0;
   private lively = true;
   /** What is on show, what it is giving way to, and since when. */
-  private shown: Look | null = null;
-  private leaving: Look | null = null;
+  private shown: Scene | null = null;
+  private leaving: Scene | null = null;
   private changedAt = 0;
-  /** The two of them as drawn, and the whole piece in a row, unheard and heard. */
+  /** What is in view of them, as drawn, and the whole piece in a row, unheard and heard. */
   private pictures: Picture[] = [];
-  private rows: { look: Look; width: number; unheard: HTMLCanvasElement; heard: HTMLCanvasElement } | null = null;
+  private rows: { scene: Scene; width: number; unheard: HTMLCanvasElement; heard: HTMLCanvasElement } | null = null;
   /** The pitches in view, which move to a new piece's and do not jump. */
-  private view = { low: 7, high: 9 };
+  private view: View = { low: 7, high: 9 };
   private pull: { x: number; at: number; moved: boolean; sent: number } | null = null;
 
   constructor() {
@@ -91,7 +141,7 @@ export class Stage {
       });
     });
     effect(() => {
-      const next = this.look();
+      const next = this.scene();
       this.player.playing();
       this.player.at();
       untracked(() => {
@@ -160,7 +210,6 @@ export class Stage {
   private draw(): boolean {
     const playing = this.player.playing();
     const now = this.player.now();
-    const share = now / (this.player.durationS() || 1);
     const arrived = this.lively ? Math.min(1, (performance.now() - this.changedAt) / DISSOLVE_MS) : 1;
     if (arrived === 1) this.leaving = null;
     const settled = this.follow();
@@ -168,36 +217,76 @@ export class Stage {
     const stage = surface(this.picture().nativeElement);
     if (stage) {
       const { ctx, width, height } = stage;
-      const on = [
-        { look: this.leaving, presence: 1 - arrived },
-        { look: this.shown, presence: this.leaving ? arrived : 1 },
-      ].flatMap(({ look, presence }) =>
-        look && presence > 0
-          ? // At another pace the same place in the music is another second.
-            [{ picture: this.of(look, stage), at: share * look.durationS, presence }]
-          : [],
-      );
+      const range = this.shown ?? this.view;
+      const on = this.inView(now, arrived, width).map((one) => ({
+        ...one,
+        picture: this.of(one.look, range, stage),
+      }));
+      this.pictures = on.map(({ picture }) => picture);
       drawNight(ctx, width, height);
       for (const { picture, at, presence } of on) picture.lay(ctx, this.view, at, presence);
       drawVeil(ctx, width, height);
+      for (const { look, at, presence } of on) {
+        if (at >= 0 && at < look.durationS) drawGlow(ctx, width, height, look, at, playing ? presence : 0.3);
+      }
       for (const { picture, at, presence } of on) {
         picture.light(ctx, this.view, at, { sounding: playing, lively: this.lively, presence });
       }
+      drawPresent(ctx, width, height);
     }
-    this.drawOverview(share);
+    this.drawOverview(now / (this.player.durationS() || 1));
     return playing || arrived < 1 || !settled;
   }
 
-  /** The picture of a piece, drawn already or begun. */
-  private of(look: Look, { width, height, density }: Surface): Picture {
-    const held = this.pictures.find((p) => p.shows(look, width, height, density));
-    if (held) return held;
-    const picture = new Picture(look, width, height, density);
-    this.pictures = [picture, ...this.pictures.filter((p) => p.look === this.shown || p.look === this.leaving)];
-    return picture;
+  /** Every round of every part that is in view at a moment, with what is still on its way out. */
+  private inView(now: number, arrived: number, width: number): InView[] {
+    const { shown, leaving } = this;
+    const { before, after } = inView(width);
+    const rounds = ({ parts, durationS }: Scene, at: number, share: (look: PartLook) => number): InView[] =>
+      parts.flatMap(({ look, presence }) =>
+        look.part.plays.rounds.flatMap(({ startS, plays }) => {
+          // What comes round is on its way again before the end, and still in sight after it.
+          const rounds = [
+            startS,
+            ...(this.player.loops() ? [startS + durationS] : []),
+            ...(this.player.again ? [startS - durationS] : []),
+          ];
+          return rounds.flatMap((starts) => {
+            const within = at - starts;
+            if (within < -after || within > look.part.roundS + before) return [];
+            const round = look.round(plays);
+            const there = presence * share(look);
+            return round && there > 0 ? [{ look: round, at: within, presence: there }] : [];
+          });
+        }),
+      );
+    if (!shown) return [];
+    const [came, went] = [leaving, shown].map((scene) => new Set(scene?.parts.map(({ look }) => look)));
+    return [
+      // At another pace the same place in the music is another second.
+      ...(leaving
+        ? rounds(leaving, (now * leaving.roundS) / shown.roundS, (look) => (went?.has(look) ? 0 : 1 - arrived))
+        : []),
+      ...rounds(shown, now, (look) => (!leaving || came?.has(look) ? 1 : arrived)),
+    ];
   }
 
-  /** The whole piece in a row, what has been heard of it bright. */
+  /** A part as it looks, by its place among the others. */
+  private looked(part: Part, place: number): PartLook {
+    const held = this.looks.get(part);
+    if (held?.place === place) return held;
+    const look = new PartLook(part, place);
+    this.looks.set(part, look);
+    return look;
+  }
+
+  /** The picture of a round, drawn already or begun. */
+  private of(look: Look, range: Readonly<View>, { width, height, density }: Surface): Picture {
+    const held = this.pictures.find((p) => p.shows(look, range, width, height, density));
+    return held ?? new Picture(look, range, width, height, density);
+  }
+
+  /** The whole piece in a row for every part, what has been heard of it bright. */
   private drawOverview(share: number): void {
     const row = surface(this.overview().nativeElement);
     const { shown } = this;
@@ -205,17 +294,22 @@ export class Stage {
     const { ctx, width, height, density } = row;
     ctx.clearRect(0, 0, width, height);
     if (!shown) return;
-    if (this.rows?.look !== shown || this.rows.width !== width) {
+    if (this.rows?.scene !== shown || this.rows.width !== width || this.rows.unheard.height !== Math.round(height * density)) {
       const draw = (lit: boolean): HTMLCanvasElement => {
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(width * density);
         canvas.height = Math.round(height * density);
         const on = canvas.getContext("2d");
         on?.setTransform(density, 0, 0, density, 0, 0);
-        if (on) drawBars(on, width, height, shown, lit);
+        const each = height / shown.parts.length;
+        shown.parts.forEach(({ look, presence }, i) => {
+          if (!on) return;
+          on.globalAlpha = presence;
+          drawBars(on, { width, top: i * each + 1, height: each - 2 }, look.bars, look.palette, lit);
+        });
         return canvas;
       };
-      this.rows = { look: shown, width, unheard: draw(false), heard: draw(true) };
+      this.rows = { scene: shown, width, unheard: draw(false), heard: draw(true) };
     }
     const { unheard, heard } = this.rows;
     const x = share * width;

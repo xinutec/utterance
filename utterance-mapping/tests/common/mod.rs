@@ -10,7 +10,9 @@ use utterance_analysis::partials::{Partial, Partials};
 use utterance_analysis::speaker::{Brightness, Span, VowelSpace};
 use utterance_analysis::texture::Texture;
 use utterance_analysis::voiceprint::{Events, Formants, FrameGrid, Pitch, Source, Voiceprint};
+use utterance_mapping::mapping::{Mapping, score};
 use utterance_mapping::params::Params;
+use utterance_mapping::score::Score;
 use utterance_mapping::voice::Voice;
 
 /// Frames in a second of every take here.
@@ -22,6 +24,11 @@ pub const BACK: (f32, f32) = (550.0, 950.0);
 pub const FRONT: (f32, f32) = (550.0, 2350.0);
 pub const OPEN: (f32, f32) = (780.0, 1650.0);
 pub const CLOSED: (f32, f32) = (320.0, 1650.0);
+
+/// What one mapping makes of a take by itself.
+pub fn alone(mapping: Mapping, vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
+    score(&[mapping], vp, voice, params)
+}
 
 /// A harmonic series with these amplitudes.
 pub fn partials(amplitude: impl Fn(u32) -> f32) -> Partials {

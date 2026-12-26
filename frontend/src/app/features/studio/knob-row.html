@@ -3,21 +3,21 @@
     {{ knob().label }}
   </button>
   @if (moved()) {
-    <button matIconButton type="button" class="reset" [attr.aria-label]="'Put ' + knob().label + ' back'" (click)="reset()">
+    <button matIconButton type="button" class="reset" [attr.aria-label]="'Put ' + knob().label + ' back'" (click)="turned.emit(knob().default)">
       <mat-icon>undo</mat-icon>
     </button>
   }
 </div>
 
 <div class="track">
-  <mat-slider discrete [min]="knob().min" [max]="knob().max" [step]="knob().step" [displayWith]="inWords">
+  <mat-slider discrete [min]="knob().min" [max]="knob().max" [step]="knob().step" [displayWith]="inWords()">
     <input
       matSliderThumb
       [attr.aria-label]="knob().label"
       [attr.aria-valuetext]="reading()"
       [value]="value()"
       (input)="drag($event)"
-      (valueChange)="turn($event)"
+      (valueChange)="turned.emit($event)"
     />
   </mat-slider>
   @if (moved()) {

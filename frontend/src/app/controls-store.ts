@@ -15,6 +15,8 @@ export class ControlsStore {
   readonly knobs = signal<readonly Knob[]>([]);
   readonly mappings = signal<readonly MappingChoice[]>([]);
   readonly moods = signal<readonly MoodChoice[]>([]);
+  /** What a part can be to the one it plays over. */
+  readonly roles = signal<readonly MoodChoice[]>([]);
 
   /** Guards against a second request while the first is still in flight. */
   private asked = false;
@@ -28,6 +30,7 @@ export class ControlsStore {
         this.knobs.set(controls.knobs);
         this.mappings.set(controls.mappings);
         this.moods.set(controls.moods);
+        this.roles.set(controls.roles);
       },
       // Allow a later attempt: the backend may simply not have been up yet.
       error: () => {

@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, type ElementRef, input, viewChild }
 import type { Knob } from "../../models";
 import { paintCanvas } from "../../shared/canvas";
 import { tint } from "./look";
-import { type Settings, knobValue } from "./settings";
+import { type Manner, knobValue } from "./settings";
 import { drawNight } from "./stage-picture";
 
 /**
@@ -18,20 +18,20 @@ import { drawNight } from "./stage-picture";
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MoodPicture {
-  readonly settings = input.required<Settings>();
+  readonly manner = input.required<Manner>();
   readonly knobs = input.required<readonly Knob[]>();
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>("canvas");
 
   constructor() {
     paintCanvas(this.canvas, ({ ctx, width, height }) => {
-      const settings = this.settings();
+      const manner = this.manner();
       // How far up its range each knob is, by the name this picture knows it by.
       const share = (name: Knob["name"]): number => {
         const knob = this.knobs().find((k) => k.name === name);
-        return knob ? (knobValue(settings, knob) - knob.min) / (knob.max - knob.min) : 0.5;
+        return knob ? (knobValue(manner, knob) - knob.min) / (knob.max - knob.min) : 0.5;
       };
-      draw(ctx, width, height, settings, share);
+      draw(ctx, width, height, manner, share);
     });
   }
 }
@@ -40,7 +40,7 @@ function draw(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  settings: Settings,
+  { mapping }: Manner,
   share: (name: Knob["name"]) => number,
 ): void {
   drawNight(ctx, width, height);
@@ -53,7 +53,7 @@ function draw(
   // Only what follows every syllable trembles.
   const rough = 1 - Math.min(1, 12 * share("smooth"));
 
-  if (settings.mapping.includes("field") || settings.mapping.includes("tonnetz")) {
+  if (mapping.includes("field") || mapping.includes("tonnetz")) {
     const voices = Math.max(1, Math.round(1 + 11 * share("voices")));
     for (let v = 0; v < voices; v++) {
       const up = voices > 1 ? v / (voices - 1) : 0;
@@ -61,7 +61,7 @@ function draw(
       const at = (x: number): number => {
         const phase = (x / width) * waves * 2 * Math.PI + v * 0.5;
         // Chords step from one height to the next; a flow never rests.
-        const drift = settings.mapping.includes("tonnetz")
+        const drift = mapping.includes("tonnetz")
           ? Math.round(1.5 * Math.sin(phase + v)) / 1.5
           : Math.sin(phase);
         return middle + swing * drift + rough * 1.2 * Math.sin(phase * 7 + v * 2);
@@ -85,7 +85,7 @@ function draw(
       }
     }
   }
-  if (settings.mapping.includes("notes")) {
+  if (mapping.includes("notes")) {
     const notes = 4 + Math.round(6 * share("pace"));
     const trail = width * (0.08 + 0.3 * share("ring"));
     for (let i = 0; i < notes; i++) {

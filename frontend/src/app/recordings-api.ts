@@ -9,7 +9,7 @@ import type {
   ErrorCode,
   Kept,
   Noticed,
-  Piece,
+  Part,
   RecordingDetail,
   RecordingMeta,
   Role,
@@ -183,10 +183,10 @@ export class RecordingsApi {
     return this.http.get<SpeakerCorners>("/api/speaker/corners").pipe(catchError(rethrow));
   }
 
-  /** A take as music, for the player to perform. */
-  piece(id: string, query: string): Observable<Piece> {
+  /** A take as music, or the one part these settings name as it plays over that take. */
+  part(id: string, query: string): Observable<Part> {
     return this.http
-      .get<Piece>(`/api/recordings/${id}/piece${suffix(query)}`)
+      .get<Part>(`/api/recordings/${id}/part${suffix(query)}`)
       .pipe(catchError(rethrow));
   }
 

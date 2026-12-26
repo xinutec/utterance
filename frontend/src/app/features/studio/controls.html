@@ -19,18 +19,18 @@
 <div class="groups">
   @for (group of groups(); track group.group) {
     <section class="group">
-      <h2>{{ group.title }}</h2>
+      <h2 class="of-part">{{ group.title }}</h2>
       @if (group.group === "harmony") {
-        <app-wheel class="wheel" [scale]="scale()" [piece]="state.piece()" />
+        <app-wheel class="wheel" [scale]="scale()" [music]="state.music()" />
         <p class="caption">The notes round an octave. The ticks are a piano's.</p>
       }
       @for (knob of group.main; track knob.name) {
-        <app-knob-row [knob]="knob" />
+        <app-knob-row [knob]="knob" [value]="state.value(knob)" (turned)="state.turn(knob, $event)" />
       }
       @if (group.finer.length > 0) {
         @if (group.open) {
           @for (knob of group.finer; track knob.name) {
-            <app-knob-row [knob]="knob" />
+            <app-knob-row [knob]="knob" [value]="state.value(knob)" (turned)="state.turn(knob, $event)" />
           }
         }
         <button

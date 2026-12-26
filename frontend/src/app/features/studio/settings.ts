@@ -3,14 +3,12 @@
  * string is a link, a mood, a kept version and a request, all the same.
  */
 
-import type { Knob, KnobName, Mapping, MappingChoice } from "../../models";
+import type { Knob, KnobName, Mapping, MappingChoice, Returns } from "../../models";
 
-/** Every choice a piece depends on, beyond which take it is made from. */
-export interface Settings {
+/** What a mood sets, and a hand at the sliders: which mappings, and where every knob is. */
+export interface Manner {
   /** Mappings to hear; never empty. */
   readonly mapping: readonly Mapping[];
-  /** Take the scale comes from, or `null` to let the backend choose. */
-  readonly calibration: string | null;
   /**
    * Knob values by name, only those moved from their default, so a link says
    * exactly what changed.
@@ -18,8 +16,52 @@ export interface Settings {
   readonly knobs: Readonly<Partial<Record<KnobName, number>>>;
 }
 
+/** How one take is played among others. */
+export interface PartSettings extends Manner {
+  /** How loud against the other parts, 0..1. */
+  readonly level: number;
+  readonly muted: boolean;
+}
+
+/** A take that is played over the first one, and takes its notes from it. */
+export interface Joined extends PartSettings {
+  readonly take: string;
+  /** Rounds of the first part until it joins in. */
+  readonly at: number;
+  readonly returns: Returns;
+}
+
+/** Every choice a piece depends on, beyond which take it is made from: that one is the first part. */
+export interface Settings extends PartSettings {
+  /** Take the scale comes from, or `null` to let the backend choose. */
+  readonly calibration: string | null;
+  /** How many rounds of the first part the piece lasts. */
+  readonly rounds: number;
+  readonly over: readonly Joined[];
+}
+
 /** Where a listener starts, before the backend has said anything. */
-export const INITIAL_SETTINGS: Settings = { mapping: ["field"], calibration: null, knobs: {} };
+export const INITIAL_SETTINGS: Settings = {
+  mapping: ["field"],
+  knobs: {},
+  level: 1,
+  muted: false,
+  calibration: null,
+  rounds: 1,
+  over: [],
+};
+
+/** Rounds a piece may last, and seconds. The backend has the same limits. */
+const MOST_ROUNDS = 100;
+const LONGEST_S = 1800;
+
+/** How many rounds a piece can last whose first part takes `roundS`. */
+export function mostRounds(roundS: number): number {
+  return Math.max(1, Math.min(MOST_ROUNDS, Math.floor(LONGEST_S / roundS)));
+}
+
+/** Parts there may be in all, the first included. The backend has the same limit. */
+export const MOST_PARTS = 8;
 
 /**
  * The query string of these settings, without the leading `?`, in a fixed order so
@@ -29,11 +71,27 @@ export function settingsQuery(settings: Settings, knobs: readonly Knob[]): strin
   const query = new URLSearchParams();
   query.set("mapping", settings.mapping.join(","));
   if (settings.calibration) query.set("calibration", settings.calibration);
-  for (const knob of knobs) {
-    const value = settings.knobs[knob.name];
-    if (value !== undefined) query.set(knob.name, String(value));
+  write(query, settings, knobs);
+  if (settings.rounds > 1) query.set("rounds", String(settings.rounds));
+  for (const joined of settings.over) {
+    // A whole query of its own within this one.
+    const part = new URLSearchParams({ take: joined.take });
+    if (joined.at > 0) part.set("at", String(joined.at));
+    if (joined.returns !== "together") part.set("returns", joined.returns);
+    part.set("mapping", joined.mapping.join(","));
+    write(part, joined, knobs);
+    query.append("part", part.toString());
   }
   return query.toString();
+}
+
+function write(query: URLSearchParams, part: PartSettings, knobs: readonly Knob[]): void {
+  for (const knob of knobs) {
+    const value = part.knobs[knob.name];
+    if (value !== undefined) query.set(knob.name, String(value));
+  }
+  if (part.level < 1) query.set("level", String(part.level));
+  if (part.muted) query.set("muted", "true");
 }
 
 /**
@@ -49,7 +107,26 @@ export function parseSettings(
   offered: readonly MappingChoice[],
 ): Settings {
   const params = new URLSearchParams(query);
+  const calibration = params.get("calibration");
+  return {
+    ...read(params, knobs, offered),
+    // An empty `calibration=` means none: let the backend choose.
+    calibration: calibration === "" ? null : calibration,
+    rounds: Math.round(number(params, "rounds", 1, MOST_ROUNDS, 1)),
+    over: params
+      .getAll("part")
+      .slice(0, MOST_PARTS - 1)
+      .flatMap((part) => {
+        const own = new URLSearchParams(part);
+        const take = own.get("take");
+        if (!take) return [];
+        const returns = own.get("returns") === "freely" ? "freely" : "together";
+        return [{ ...read(own, knobs, offered), take, at: number(own, "at", 0, MOST_ROUNDS, 0), returns }];
+      }),
+  };
+}
 
+function read(params: URLSearchParams, knobs: readonly Knob[], offered: readonly MappingChoice[]): PartSettings {
   // Only published names: an unknown one would have the whole piece refused.
   const served = new Set<string>(offered.map((m) => m.name));
   const mapping = (params.get("mapping") ?? "")
@@ -59,60 +136,103 @@ export function parseSettings(
 
   const chosen: Partial<Record<KnobName, number>> = {};
   for (const knob of knobs) {
-    const raw = params.get(knob.name);
-    if (raw === null) continue;
-    const value = Number(raw);
-    if (!Number.isFinite(value)) continue;
-    const clamped = Math.min(knob.max, Math.max(knob.min, value));
-    if (clamped !== knob.default) chosen[knob.name] = clamped;
+    const value = number(params, knob.name, knob.min, knob.max, knob.default);
+    if (value !== knob.default) chosen[knob.name] = value;
   }
-
-  const calibration = params.get("calibration");
   return {
     mapping: mapping.length > 0 ? mapping : INITIAL_SETTINGS.mapping,
-    // An empty `calibration=` means none: let the backend choose.
-    calibration: calibration === "" ? null : calibration,
     knobs: chosen,
+    level: number(params, "level", 0, 1, 1),
+    muted: params.get("muted") === "true",
   };
 }
 
-/** The value a knob currently has: what was chosen, or what it starts at. */
-export function knobValue(settings: Settings, knob: Knob): number {
-  return settings.knobs[knob.name] ?? knob.default;
+/** A number from a query, no further than it may go, or `otherwise` where there is none. */
+function number(params: URLSearchParams, name: string, min: number, max: number, otherwise: number): number {
+  const said = params.get(name);
+  const value = said === null || said === "" ? NaN : Number(said);
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : otherwise;
+}
+
+/** Every part, the first one first. */
+export function parts(settings: Settings): readonly PartSettings[] {
+  return [settings, ...settings.over];
+}
+
+/** The settings with part `which` changed; 0 is the first. */
+export function withPart(
+  settings: Settings,
+  which: number,
+  change: <P extends PartSettings>(part: P) => P,
+): Settings {
+  if (which === 0) return change(settings);
+  return { ...settings, over: settings.over.map((part, i) => (i + 1 === which ? change(part) : part)) };
+}
+
+/** The settings with something changed that only a part over the first has. */
+export function withJoined(
+  settings: Settings,
+  which: number,
+  change: Partial<Pick<Joined, "at" | "returns">>,
+): Settings {
+  return { ...settings, over: settings.over.map((part, i) => (i + 1 === which ? { ...part, ...change } : part)) };
+}
+
+/** What to ask for to hear part `which`: nothing about how loud it is, which is settled here. */
+export function onlyPart(settings: Settings, which: number): Settings {
+  const plain = { level: 1, muted: false };
+  const joined = settings.over[which - 1];
+  return { ...settings, ...plain, over: joined ? [{ ...joined, ...plain }] : [] };
 }
 
 /**
- * The settings with one knob moved. Moving it back to its default removes it, so
- * undoing leaves the settings of a knob never touched.
+ * The gain on each part that keeps them as loud against each other as asked, and all of
+ * them together as loud as one alone. A muted one counts, so that the others stay as
+ * they were. The backend's `balance` is the same.
  */
-export function withKnob(settings: Settings, knob: Knob, value: number): Settings {
-  const knobs = { ...settings.knobs };
+export function gains(settings: Settings): number[] {
+  const all = parts(settings);
+  const together = Math.hypot(...all.map((part) => part.level));
+  return all.map((part) => (part.muted || together === 0 ? 0 : part.level / together));
+}
+
+/** The value a knob currently has: what was chosen, or what it starts at. */
+export function knobValue(part: Manner, knob: Knob): number {
+  return part.knobs[knob.name] ?? knob.default;
+}
+
+/**
+ * A part with one knob moved. Moving it back to its default removes it, so undoing
+ * leaves the settings of a knob never touched.
+ */
+export function withKnob<P extends Manner>(part: P, knob: Knob, value: number): P {
+  const knobs = { ...part.knobs };
   if (value === knob.default) delete knobs[knob.name];
   else knobs[knob.name] = value;
-  return { ...settings, knobs };
+  return { ...part, knobs };
 }
 
 /**
- * The settings with these mappings asked for. Two that make the same material cannot
- * sound together, so the one just turned on takes its rival's place. None at all is
- * a person between two taps and not a request for silence.
+ * A part with these mappings asked for. Two that make the same material cannot sound
+ * together, so the one just turned on takes its rival's place. None at all is a person
+ * between two taps and not a request for silence.
  */
-export function withMappings(
-  settings: Settings,
+export function withMappings<P extends Manner>(
+  part: P,
   asked: readonly Mapping[],
   offered: readonly MappingChoice[],
-): Settings {
+): P {
   const makes = (name: Mapping): string | undefined => offered.find((m) => m.name === name)?.makes;
-  const added = asked.filter((name) => !settings.mapping.includes(name));
+  const added = asked.filter((name) => !part.mapping.includes(name));
   const mapping = asked.filter(
     (name) => added.includes(name) || !added.some((other) => makes(other) === makes(name)),
   );
-  return mapping.length > 0 ? { ...settings, mapping } : settings;
+  return mapping.length > 0 ? { ...part, mapping } : part;
 }
 
 /** The knobs that do anything to the mappings playing. */
-export function audible(settings: Settings, knobs: readonly Knob[]): readonly Knob[] {
-  return knobs.filter((knob) => knob.mappings.some((m) => settings.mapping.includes(m)));
+export function audible(part: Manner, knobs: readonly Knob[]): readonly Knob[] {
+  return knobs.filter((knob) => knob.mappings.some((m) => part.mapping.includes(m)));
 }
 
 /**
@@ -124,7 +244,7 @@ export function surprise(
   knobs: readonly Knob[],
   offered: readonly MappingChoice[],
   random: () => number,
-): Settings {
+): Manner {
   const pick = <T>(from: readonly T[]): T | undefined => from[Math.floor(random() * from.length)];
   const texture = pick(offered.filter((m) => m.makes === "texture"));
   const bells = offered.find((m) => m.makes === "events");
@@ -132,16 +252,16 @@ export function surprise(
   const roll = random();
   const chosen = [roll < 0.8 ? texture : undefined, roll > 0.5 ? bells : undefined];
   const mapping = chosen.filter((m) => m !== undefined).map((m) => m.name);
-  const start: Settings = { ...INITIAL_SETTINGS, ...(mapping.length > 0 && { mapping }) };
+  const start: Manner = { mapping: mapping.length > 0 ? mapping : INITIAL_SETTINGS.mapping, knobs: {} };
   return audible(start, knobs)
     .filter((knob) => knob.primary)
-    .reduce((settings, knob) => {
+    .reduce((manner, knob) => {
       // Three rolls averaged stay near the middle; the middle is where it starts.
       const wander = (random() + random() + random()) * (2 / 3) - 1;
       const room = wander < 0 ? knob.default - knob.min : knob.max - knob.default;
       const value = knob.default + wander * room;
       const steps = Math.round((value - knob.min) / knob.step);
-      return withKnob(settings, knob, onGrid(knob, steps));
+      return withKnob(manner, knob, onGrid(knob, steps));
     }, start);
 }
 

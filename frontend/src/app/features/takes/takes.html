@@ -1,6 +1,11 @@
 <div class="page">
   @if (store.error(); as message) {
-    <p class="error" role="alert">{{ message }}</p>
+    <div class="error" role="alert">
+      <p>{{ message }}</p>
+      @if (store.again(); as again) {
+        <button matButton="filled" type="button" (click)="again()">Send it again</button>
+      }
+    </div>
   }
 
   <section class="voice" [class.missing]="voice() === null">

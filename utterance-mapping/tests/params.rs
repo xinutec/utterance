@@ -143,8 +143,8 @@ fn an_empty_query_is_the_defaults() {
 
 #[test]
 fn a_mood_moves_knobs_to_places_they_can_be() {
-    use utterance_mapping::moods::MOODS;
-    for mood in MOODS {
+    use utterance_mapping::moods::{MOODS, ROLES};
+    for mood in MOODS.iter().chain(ROLES) {
         for (name, to) in mood.knobs {
             let knob = KNOBS.iter().find(|k| k.name == *name).expect("a knob");
             assert_eq!(knob.clamped(*to), *to, "{} {name}", mood.name);

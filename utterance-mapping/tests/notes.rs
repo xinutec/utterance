@@ -10,7 +10,7 @@ use utterance_mapping::params::Params;
 use utterance_mapping::score::Event;
 
 fn compose(vp: &Voiceprint, params: Params) -> Vec<Event> {
-    Mapping::Notes.score(vp, &voice(), params).events
+    alone(Mapping::Notes, vp, &voice(), params).events
 }
 
 /// Three seconds, a vowel to each, struck at the start of every one.

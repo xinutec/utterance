@@ -64,8 +64,8 @@ fn a_texture_and_struck_notes_sound_together_as_they_do_alone() {
     let voice = voice();
     let params = Params::default();
     let both = mapping::score(&[Mapping::Tonnetz, Mapping::Notes], &vp, &voice, params);
-    let chords = Mapping::Tonnetz.score(&vp, &voice, params);
-    let bells = Mapping::Notes.score(&vp, &voice, params);
+    let chords = alone(Mapping::Tonnetz, &vp, &voice, params);
+    let bells = alone(Mapping::Notes, &vp, &voice, params);
     assert_eq!(both.field, chords.field);
     assert_eq!(both.events, bells.events);
     // The consonants are the speaker's, once, and not each mapping's.
@@ -109,7 +109,7 @@ fn a_slower_pace_is_the_same_piece_taking_longer() {
 fn a_score_carries_the_speakers_own_sound() {
     // A tuning is only consonant for tones with its spectrum.
     let voice = voice();
-    let score = Mapping::Field.score(&take(SECOND), &voice, Params::default());
+    let score = alone(Mapping::Field, &take(SECOND), &voice, Params::default());
     assert_eq!(score.palette, voice.palette);
     assert_eq!(score.detune_cents, voice.detune_cents);
 }
@@ -128,8 +128,8 @@ fn the_same_take_gives_the_same_score() {
     onsets(&mut vp, &[20, 150]);
     for mapping in Mapping::ALL {
         assert_eq!(
-            mapping.score(&vp, &voice(), Params::default()),
-            mapping.score(&vp, &voice(), Params::default())
+            alone(mapping, &vp, &voice(), Params::default()),
+            alone(mapping, &vp, &voice(), Params::default())
         );
     }
 }

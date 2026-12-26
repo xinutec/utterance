@@ -13,8 +13,7 @@ use utterance_mapping::score::Field;
 use utterance_mapping::tonnetz::harmonic_path;
 
 fn compose(vp: &Voiceprint, params: Params) -> Field {
-    Mapping::Tonnetz
-        .score(vp, &voice(), params)
+    alone(Mapping::Tonnetz, vp, &voice(), params)
         .field
         .expect("a field")
 }
@@ -142,8 +141,7 @@ fn a_voice_with_one_interval_is_refused_with_a_reason() {
     let vp = take(SECOND);
     assert!(harmonic_path(&vp, &voice, Params::default()).is_none());
     assert!(
-        Mapping::Tonnetz
-            .score(&vp, &voice, Params::default())
+        alone(Mapping::Tonnetz, &vp, &voice, Params::default())
             .field
             .is_none()
     );

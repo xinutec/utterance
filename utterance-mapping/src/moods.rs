@@ -1,13 +1,13 @@
 //! Places to start: settings that go together, by a name.
 //!
-//! Sixteen sliders are a set of things to get wrong, and the interesting sounds are
+//! A wall of sliders is a set of things to get wrong, and the interesting sounds are
 //! several of them moved at once. Beside the knobs, because a mood is nothing but
 //! where to put them.
 
 use crate::mapping::Mapping::{self, Field, Notes, Tonnetz};
 use crate::params::KnobName::{
-    self, AIR, ARTICULATION, BIND, CONSONANTS, DRIFT, HOLD, NOTES, PACE, REACH, RING, SETTLE,
-    SMOOTH, SPACE, SPREAD, TONE, VOICES,
+    self, AIR, ARTICULATION, BIND, CONSONANTS, DRIFT, HEIGHT, HOLD, NOTES, PACE, REACH, RING,
+    SETTLE, SMOOTH, SPACE, SPREAD, TONE, VOICES,
 };
 
 /// Settings that go together.
@@ -170,6 +170,44 @@ pub const MOODS: &[Mood] = &[
             (SPREAD, 2.5),
             (SMOOTH, 0.3),
             (CONSONANTS, 0.3),
+        ],
+    },
+];
+
+/// What a part can be to the one it plays over, in the order to offer them.
+pub const ROLES: &[Mood] = &[
+    Mood {
+        name: "High bells",
+        about: "Struck notes, an octave above",
+        mappings: &[Notes],
+        knobs: &[(HEIGHT, 1.0), (RING, 3.5), (CONSONANTS, 0.0), (SPACE, 0.5)],
+    },
+    Mood {
+        name: "High choir",
+        about: "More voices, an octave above",
+        mappings: &[Tonnetz],
+        knobs: &[
+            (VOICES, 4.0),
+            (SPREAD, 1.5),
+            (HEIGHT, 1.0),
+            (SMOOTH, 0.3),
+            (AIR, 0.3),
+            (CONSONANTS, 0.2),
+            (SPACE, 0.5),
+        ],
+    },
+    Mood {
+        name: "Bass",
+        about: "Two low voices, an octave below",
+        mappings: &[Field],
+        knobs: &[
+            (VOICES, 2.0),
+            (SPREAD, 1.0),
+            (HEIGHT, -1.0),
+            (SMOOTH, 0.5),
+            (TONE, -0.3),
+            (CONSONANTS, 0.0),
+            (SPACE, 0.3),
         ],
     },
 ];

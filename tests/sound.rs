@@ -6,13 +6,16 @@ mod common;
 use utterance_analysis::analyse_wav;
 use utterance_analysis::speaker;
 use utterance_hearing::audio::Audio;
-use utterance_hearing::compare::{Difference, Heard, Verdict, compare, listen};
+use utterance_hearing::compare::{Difference, Heard, MOMENT_S, Verdict, compare, listen};
 use utterance_hearing::quality::Quality;
-use utterance_mapping::mapping::Mapping;
+use utterance_mapping::mapping::{Mapping, score};
+use utterance_mapping::over::Ground;
 use utterance_mapping::params::{KNOBS, KnobName, Params};
+use utterance_mapping::score::Score;
 use utterance_mapping::voice::Voice;
-use utterance_realisation::perform::RENDER_RATE;
-use utterance_realisation::render;
+use utterance_realisation::arrange::arrange;
+use utterance_realisation::perform::{RENDER_RATE, perform};
+use utterance_realisation::piece::{Loop, Piece, Round};
 
 use utterance_analysis::voiceprint::Voiceprint;
 
@@ -33,7 +36,10 @@ fn speaking() -> (Voiceprint, Voice) {
 }
 
 fn hear(vp: &Voiceprint, voice: &Voice, mapping: Mapping, params: Params) -> Heard {
-    let sound = render(&mapping.score(vp, voice, params));
+    let sound = perform(
+        &arrange(&score(&[mapping], vp, voice, params)).into(),
+        vp.source.duration_s / params.pace,
+    );
     listen(&Audio {
         rate: RENDER_RATE,
         channels: vec![sound.left, sound.right],
@@ -136,10 +142,63 @@ fn a_knob_does_to_the_sound_what_its_label_says() {
             "smoothed, it wavers less"
         );
     }
+    for mapping in Mapping::ALL {
+        let high = turned(mapping, KnobName::HEIGHT);
+        assert!(steps(&high, Quality::Brightness) > 3.0, "higher is higher");
+        assert!(steps(&high, Quality::Bass) < -3.0, "and no longer low");
+    }
     let hall = turned(Mapping::Notes, KnobName::SPACE);
     assert!(
         steps(&hall, Quality::Wobble) < -1.0,
         "a hall fills the gaps"
+    );
+}
+
+#[test]
+fn a_part_goes_together_with_the_one_it_plays_over() {
+    let (vp, voice) = speaking();
+    let params = Params::default();
+    let first = score(&[Mapping::Tonnetz], &vp, &voice, params);
+    // The same take, joining in three seconds later: on other chords all the time.
+    let joins_s = 3.0;
+    let over = |second: Option<&Score>| -> f32 {
+        let once = |score: &Score, start_s: f32| {
+            let rounds = vec![Round { start_s, plays: 0 }];
+            let arrangements = vec![arrange(score)];
+            (
+                Loop {
+                    arrangements,
+                    rounds,
+                },
+                0.7,
+            )
+        };
+        let parts = std::iter::once(once(&first, 0.0));
+        let piece = Piece {
+            duration_s: first.duration_s,
+            parts: parts.chain(second.map(|s| once(s, joins_s))).collect(),
+        };
+        let sound = perform(&piece, piece.duration_s);
+        let heard = listen(&Audio {
+            rate: RENDER_RATE,
+            channels: vec![sound.left, sound.right],
+        });
+        let both = &heard.moments[(joins_s / MOMENT_S) as usize..];
+        let points: Vec<f32> = both.iter().filter_map(|m| m.harmony).collect();
+        points.iter().sum::<f32>() / points.len() as f32
+    };
+    let ground = Ground::of(&first).expect("chords");
+    let alone = over(None);
+    let its_own_way = over(Some(&first));
+    let following = over(Some(&utterance_mapping::over::over(
+        first.clone(),
+        &ground,
+        joins_s,
+        &params,
+    )));
+    assert!(
+        following > its_own_way + 0.2 && following > alone - 0.2,
+        "{alone:.2} alone, {its_own_way:.2} with another, {following:.2} with one that follows"
     );
 }
 

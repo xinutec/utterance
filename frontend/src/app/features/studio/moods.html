@@ -1,10 +1,10 @@
 <div class="head">
-  <h2>Start from</h2>
+  <h2 class="of-part">Start from</h2>
   <button matButton type="button" (click)="state.surprise()">
     <mat-icon>casino</mat-icon>
     Surprise me
   </button>
-  <button matButton type="button" [disabled]="state.piece() === null" (click)="keep()">
+  <button matButton type="button" [disabled]="state.music() === null" (click)="keep()">
     <mat-icon>bookmark_add</mat-icon>
     Keep
   </button>
@@ -18,9 +18,9 @@
         class="mood"
         [class.playing]="start.name === playing()"
         [attr.aria-pressed]="start.name === playing()"
-        (click)="state.pickUp(start.query)"
+        (click)="begin(start)"
       >
-        <app-mood-picture class="picture" [settings]="start.settings" [knobs]="knobs()" />
+        <app-mood-picture class="picture" [manner]="start.settings" [knobs]="knobs()" />
         <span class="name">{{ start.name }}</span>
         <span class="about">{{ start.about }}</span>
       </button>

@@ -11,8 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Player } from "../../audio/player";
 import { ControlsStore } from "../../controls-store";
-import type { Knob, MappingChoice, Noticed, Piece } from "../../models";
+import type { Music } from "../../audio/music";
+import type { Knob, MappingChoice, MoodChoice, Noticed, Part, RecordingMeta } from "../../models";
 import { ApiError, RecordingsApi } from "../../recordings-api";
+import { Feedback } from "../../shared/feedback";
 import { StudioState } from "./studio-state";
 
 const SPACE: Knob = {
@@ -32,21 +34,25 @@ const SPACE: Knob = {
 const MAPPINGS: MappingChoice[] = [
   { name: "field", label: "Flow", makes: "texture", about: "" },
   { name: "tonnetz", label: "Chords", makes: "texture", about: "" },
+  { name: "notes", label: "Bells", makes: "events", about: "" },
 ];
 const MOODS = [
   { name: "Choir", about: "", settings: "mapping=tonnetz&space=0.5" },
   { name: "Drone", about: "", settings: "mapping=field&space=1" },
 ];
 
-/** A piece that knows what it was asked for, which is all that matters here. */
-const pieceOf = (query: string): Piece => ({ query }) as unknown as Piece;
+const BELLS: MoodChoice = { name: "High bells", about: "", settings: "mapping=notes&space=0.8" };
+
+/** A part of twenty seconds that knows what it was asked for, which is all that matters here. */
+const partOf = (query: string): Part => ({ query, roundS: 20, durationS: 20 }) as unknown as Part;
+const queryOf = (part: Part | undefined): unknown => (part as unknown as { query: string } | undefined)?.query;
 
 function setUp() {
-  /** Every request for a piece, answered when the test says so. */
-  const asked: { query: string; answer: Subject<Piece> }[] = [];
+  /** Every request for a part, answered when the test says so. */
+  const asked: { query: string; answer: Subject<Part> }[] = [];
   const api = {
-    piece: vi.fn((_: string, query: string) => {
-      const answer = new Subject<Piece>();
+    part: vi.fn((_: string, query: string) => {
+      const answer = new Subject<Part>();
       asked.push({ query, answer });
       return answer;
     }),
@@ -54,16 +60,23 @@ function setUp() {
     kept: vi.fn(() => of([])),
     keep: vi.fn((_: string, name: string, settings: string) => of([{ name, settings, keptAtMs: 1 }])),
   };
-  const played: Piece[] = [];
+  const played: Music[] = [];
   const player = {
-    load: vi.fn((piece: Piece) => played.push(piece)),
+    load: vi.fn((music: Music) => played.push(music)),
     now: () => 0,
     durationS: signal(10),
   };
-  const controls = { knobs: signal([SPACE]), mappings: signal(MAPPINGS), moods: signal(MOODS) };
+  const controls = {
+    knobs: signal([SPACE]),
+    mappings: signal(MAPPINGS),
+    moods: signal(MOODS),
+    roles: signal([BELLS]),
+  };
+  const feedback = { tell: vi.fn() };
   TestBed.configureTestingModule({
     providers: [
       StudioState,
+      { provide: Feedback, useValue: feedback },
       { provide: RecordingsApi, useValue: api },
       { provide: Player, useValue: player },
       { provide: ControlsStore, useValue: controls },
@@ -72,7 +85,7 @@ function setUp() {
   const state = TestBed.inject(StudioState);
   const answer = (index: number): void => {
     const request = asked[index];
-    request?.answer.next(pieceOf(request.query));
+    request?.answer.next(partOf(request.query));
     request?.answer.complete();
     TestBed.tick();
   };
@@ -80,8 +93,12 @@ function setUp() {
     state.turn(SPACE, value);
     TestBed.tick();
   };
-  const heard = (): unknown => (played.at(-1) as unknown as { query: string } | undefined)?.query;
-  return { state, api, asked, played, answer, turn, heard };
+  const heard = (which = 0): unknown => queryOf(played.at(-1)?.[which]?.part);
+  const refuse = (index: number, code: "not_found" | "storage_io"): void => {
+    asked[index]?.answer.error(new ApiError({ kind: "rejected", code, message: code }));
+    TestBed.tick();
+  };
+  return { state, api, asked, played, answer, refuse, feedback, turn, heard };
 }
 
 beforeEach(() => {
@@ -192,7 +209,7 @@ describe("before and now", () => {
     const { state, turn } = setUp();
     state.open("a", "mapping=field", null);
     turn(0.9);
-    state.pickUp("mapping=tonnetz");
+    state.pickUp(state.read("mapping=tonnetz"));
     expect(state.changed()).toBe(false);
     state.undo();
     expect(state.query()).toBe("mapping=field&space=0.9");
@@ -224,12 +241,157 @@ describe("before and now", () => {
   });
 });
 
+describe("parts", () => {
+  const LAYERED = `mapping=field&rounds=6&part=${encodeURIComponent("take=b&mapping=notes&level=0.7")}`;
+  const FIRST = "mapping=field&rounds=6";
+  const SECOND = `${FIRST}&part=${encodeURIComponent("take=b&mapping=notes")}`;
+  const take = { id: "c", durationS: 30 } as unknown as RecordingMeta;
+
+  function playing() {
+    const all = setUp();
+    all.state.open("a", LAYERED, null);
+    TestBed.tick();
+    all.answer(0);
+    all.answer(1);
+    return all;
+  }
+
+  it("are asked for one by one, and heard once all of them are there", () => {
+    const { state, asked, played, answer } = setUp();
+    state.open("a", LAYERED, null);
+    TestBed.tick();
+    expect(asked.map((a) => decodeURIComponent(a.query))).toEqual([FIRST, SECOND].map(decodeURIComponent));
+    answer(0);
+    expect(played).toHaveLength(0);
+    answer(1);
+    expect(played).toHaveLength(1);
+    expect(played[0]?.map(({ take, gain }) => [take, gain.toFixed(2)])).toEqual([
+      ["a", "0.82"],
+      ["b", "0.57"],
+    ]);
+  });
+
+  it("goes on with the one that did not change", () => {
+    const { state, asked, played, answer, turn } = playing();
+    state.select(1);
+    turn(0.9);
+    expect(asked).toHaveLength(3);
+    answer(2);
+    expect(played[1]?.[0].part).toBe(played[0]?.[0].part);
+    expect(played[1]?.[1]?.part).not.toBe(played[0]?.[1]?.part);
+    // The first is what the others take their notes from.
+    state.select(0);
+    turn(0.1);
+    expect(asked).toHaveLength(5);
+  });
+
+  it("are made louder and softer without asking for anything", () => {
+    const { state, asked, played } = playing();
+    state.mute(1, true);
+    TestBed.tick();
+    expect(asked).toHaveLength(2);
+    expect(played.at(-1)?.[1]?.gain).toBe(0);
+    // The other no louder for it.
+    expect(played.at(-1)?.[0].gain).toBe(played[0]?.[0].gain);
+  });
+
+  it("joins as its role says, and is shaped next", () => {
+    const { state } = playing();
+    state.join(take, BELLS, { at: 0.4, returns: "together" });
+    expect(state.selected()).toBe(2);
+    expect(state.value(SPACE)).toBe(0.8);
+    expect(state.settings().over[1]).toMatchObject({ take: "c", at: 0.4, returns: "together", mapping: ["notes"] });
+    state.undo();
+    expect(state.settings().over).toHaveLength(1);
+    expect(state.selected()).toBe(1);
+  });
+
+  it("makes the piece long enough for what joins it", () => {
+    const { state, answer } = setUp();
+    state.open("a", "mapping=field", null);
+    TestBed.tick();
+    answer(0);
+    // Thirty seconds over rounds of twenty.
+    state.join(take, BELLS, { at: 0, returns: "together" });
+    expect(state.settings().rounds).toBe(2);
+    // Two minutes at least, for one that drifts.
+    state.join(take, BELLS, { at: 0, returns: "freely" });
+    expect(state.settings().rounds).toBe(6);
+  });
+
+  it("does not forget the ones in use, however long a hand turns something else", () => {
+    const { state, asked, played, answer, turn } = playing();
+    state.select(1);
+    for (let i = 2; i < 60; i++) {
+      turn(Math.round(i) / 100);
+      answer(asked.length - 1);
+    }
+    expect(played.at(-1)?.[0].part).toBe(played[0]?.[0].part);
+    expect(asked.filter(({ query }) => query === FIRST)).toHaveLength(1);
+  });
+
+  it("goes on without a part whose recording is gone, and says so", () => {
+    const { state, played, answer, refuse, feedback } = setUp();
+    state.open("a", LAYERED, null);
+    TestBed.tick();
+    answer(0);
+    refuse(1, "not_found");
+    expect(state.query()).toBe("mapping=field");
+    expect(state.changed()).toBe(false);
+    expect(feedback.tell).toHaveBeenCalledOnce();
+    // By itself it does not come round six times, which is another thing to ask for.
+    answer(2);
+    expect(played.at(-1)).toHaveLength(1);
+  });
+
+  it("does not take any other trouble for that", () => {
+    const { state, answer, refuse } = setUp();
+    state.open("a", LAYERED, null);
+    TestBed.tick();
+    answer(0);
+    refuse(1, "storage_io");
+    expect(state.settings().over).toHaveLength(1);
+    expect(state.trouble()?.message).toBe("storage_io");
+  });
+
+  it("takes back one tap at a time, however quickly they came", () => {
+    const { state } = playing();
+    state.mute(1, true);
+    state.returns(1, "freely");
+    state.leave(1);
+    state.undo();
+    expect(state.settings().over[0]).toMatchObject({ muted: true, returns: "freely" });
+    state.undo();
+    expect(state.settings().over[0]).toMatchObject({ muted: true, returns: "together" });
+    state.undo();
+    expect(state.settings().over[0]).toMatchObject({ muted: false, returns: "together" });
+  });
+
+  it("leaves the first alone, and by itself again", () => {
+    const { state } = playing();
+    state.select(1);
+    state.leave(1);
+    expect(state.query()).toBe("mapping=field");
+    expect(state.selected()).toBe(0);
+  });
+
+  it("takes a mood for the one being shaped, and a kept version for all", () => {
+    const { state } = playing();
+    state.select(1);
+    state.pickUp(state.read("mapping=tonnetz&space=1"));
+    expect(state.settings()).toMatchObject({ mapping: ["field"], rounds: 6 });
+    expect(state.settings().over[0]).toMatchObject({ take: "b", level: 0.7, mapping: ["tonnetz"] });
+    state.restore(state.read("mapping=field&space=0"));
+    expect(state.settings().over).toHaveLength(0);
+  });
+});
+
 describe("when there is no piece", () => {
   it("says why, and knows the one trouble somebody can do something about", () => {
     const { state, api } = setUp();
-    api.piece.mockImplementation(() => {
+    api.part.mockImplementation(() => {
       const why = { kind: "rejected", code: "no_calibration", message: "record the vowels" } as const;
-      return throwError(() => new ApiError(why)) as unknown as Subject<Piece>;
+      return throwError(() => new ApiError(why)) as unknown as Subject<Part>;
     });
     state.open("a", "mapping=field", null);
     TestBed.tick();

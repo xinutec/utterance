@@ -73,7 +73,7 @@ async fn a_long_take_at_a_high_rate_is_accepted() {
 async fn an_unknown_recording_is_not_found_whatever_its_name() {
     let app = TestApp::new();
     for id in ["0123456789abcdef", "..%2f..%2fetc%2fpasswd"] {
-        for path in ["", "/audio", "/piece", "/render"] {
+        for path in ["", "/audio", "/part", "/render"] {
             let reply = app.get(&format!("/api/recordings/{id}{path}")).await;
             assert!(
                 [StatusCode::NOT_FOUND, StatusCode::BAD_REQUEST].contains(&reply.status),
@@ -179,6 +179,31 @@ async fn settings_can_be_kept_for_a_take_and_let_go_of() {
         .worked();
     assert_eq!(names(&left), ["cathedral"]);
 
+    // With everything that plays over it, and what is written out can be kept again.
+    let part = format!("take%3D{id}%26at%3D0.5%26returns%3Dfreely%26mapping%3Dnotes%26level%3D0.7");
+    let layered = format!("mapping=field&rounds=4&part={part}&part=take%3D{id}%26muted%3Dtrue");
+    let kept = app
+        .say("POST", &path, keep("three", &layered))
+        .await
+        .worked();
+    let settings = kept[0]["settings"].as_str().unwrap();
+    assert!(settings.contains("&rounds=4&"), "{settings}");
+    assert_eq!(settings.matches("&part=take%3D").count(), 2);
+    for said in [
+        "at%3D0.5",
+        "returns%3Dfreely",
+        "level%3D0.7",
+        "muted%3Dtrue",
+        "ring%3D2.5",
+    ] {
+        assert!(settings.contains(said), "{said} is not in {settings}");
+    }
+    let again = app
+        .say("POST", &path, keep("again", settings))
+        .await
+        .worked();
+    assert_eq!(again[0]["settings"], settings);
+
     // Nothing that could not be played again.
     let reply = app.say("POST", &path, keep("odd", "mapping=opera")).await;
     assert_eq!(reply.refused(StatusCode::BAD_REQUEST), "bad_request");
@@ -236,9 +261,12 @@ async fn a_silent_recording_is_stored_and_plays_without_a_crash() {
     let id = app
         .take("nothing", "material", wav(&samples(2.0, |_| 0.0)))
         .await;
-    let piece = app
-        .get(&format!("/api/recordings/{id}/piece"))
+    let part = app
+        .get(&format!("/api/recordings/{id}/part"))
         .await
         .worked();
-    assert_eq!(piece["arrangement"]["durationS"], 2.0);
+    assert_eq!(part["durationS"], 2.0);
+    // Nor does anything break that is played over it.
+    let over = format!("/api/recordings/{id}/part?part=take%3D{id}");
+    app.get(&over).await.worked();
 }

@@ -6,4 +6,8 @@ import type { MoodChoice } from "./MoodChoice";
 /**
  * Everything a person can turn, described by the code that obeys it.
  */
-export type Controls = { knobs: Array<Knob>, mappings: Array<MappingChoice>, moods: Array<MoodChoice>, };
+export type Controls = { knobs: Array<Knob>, mappings: Array<MappingChoice>, moods: Array<MoodChoice>, 
+/**
+ * What a part can be to the one it plays over.
+ */
+roles: Array<MoodChoice>, };

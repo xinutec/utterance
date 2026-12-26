@@ -1,0 +1,52 @@
+<div class="sheet">
+  <h2>{{ sing ? "Sing over it" : "Add a take" }}</h2>
+
+  <mat-button-toggle-group
+    class="roles"
+    hideSingleSelectionIndicator
+    aria-label="What it joins in as"
+    [value]="role()"
+    (change)="role.set($event.value)"
+  >
+    @for (one of roles(); track one.name) {
+      <mat-button-toggle [value]="one">{{ one.name }}</mat-button-toggle>
+    }
+  </mat-button-toggle-group>
+  <p class="about">{{ about() }}</p>
+
+  @if (!sing) {
+    <mat-action-list class="takes">
+      @for (take of takes(); track take.id) {
+        <button mat-list-item type="button" (click)="choose(take)">
+          <span matListItemTitle>{{ take.label }}</span>
+          <span matListItemMeta>{{ take.durationS | clock }}</span>
+        </button>
+      }
+    </mat-action-list>
+  } @else if (trouble() ?? store.error(); as why) {
+    <p class="trouble" role="alert">{{ why }}</p>
+    <div class="actions">
+      <button matButton type="button" (click)="close()">Close</button>
+      @if (store.again(); as again) {
+        <button matButton="filled" type="button" (click)="again()">Send it again</button>
+      } @else {
+        <button matButton="filled" type="button" (click)="start()">Try again</button>
+      }
+    </div>
+  } @else if (sent()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Listening to it" />
+  } @else {
+    <app-recording />
+    <p class="hint">
+      <mat-icon>headphones</mat-icon>
+      Wear headphones, or it hears the music too.
+    </p>
+    <div class="actions">
+      <button matButton type="button" (click)="close()">Discard</button>
+      <button matFab extended type="button" [disabled]="!recorder.recording()" (click)="finish()">
+        <mat-icon>stop</mat-icon>
+        Done
+      </button>
+    </div>
+  }
+</div>

@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import { type Page, type Route, test as base, expect } from "@playwright/test";
 
 import type {
+  Arrangement,
   Controls,
   ErrorBody,
   Kept,
   Noticed,
-  Piece,
+  Part,
   RecordingDetail,
   RecordingMeta,
   SpeakerCorners,
@@ -38,6 +39,9 @@ export const TAKE: RecordingMeta = {
     pitch: Array.from({ length: 72 }, (_, i) => (i % 9 < 6 ? Math.round(50 + 45 * Math.sin(i / 11)) : null)),
   },
 };
+
+/** Another take, where one is to play over the first. */
+export const OTHER: RecordingMeta = { ...TAKE, id: "bbbbbbbbbbbbbbbb", label: "humming", durationS: 7 };
 
 /** One of the vowels, which make the voice and are not listed with the takes. */
 export const VOWEL: RecordingMeta = { ...TAKE, id: "aaaaaaaaaaaaaaaa", label: "steady-ah", role: "calibration" };
@@ -140,14 +144,42 @@ const CONTROLS: Controls = {
     { name: "Glass", about: "Bells, far apart, ringing on", settings: "mapping=notes&ring=5" },
     { name: "Music box", about: "Small bells over quiet chords", settings: "mapping=tonnetz,notes&voices=3&ring=1.5" },
   ],
+  roles: [
+    { name: "High bells", about: "Struck notes, an octave above", settings: "mapping=notes&ring=3.5" },
+    { name: "High choir", about: "More voices, an octave above", settings: "mapping=tonnetz&voices=4" },
+    { name: "Bass", about: "Two low voices, an octave below", settings: "mapping=field&voices=2" },
+  ],
 };
 
-/** Seconds of music a take makes at its own pace. */
-const PIECE_S = 24;
+/** Seconds of music a take makes at its own pace: the one a page is about, and any other. */
+const FIRST_S = 24;
+const OTHER_S = 7;
 
-/** The piece some settings make: what sings and what rings, and for how long. */
-export function piece(settings: URLSearchParams): Piece {
-  const durationS = PIECE_S / Number(settings.get("pace") ?? 1);
+/** The part some settings ask for: what sings and what rings, for how long and how often. */
+export function part(settings: URLSearchParams): Part {
+  const nested = settings.get("part");
+  const own = nested === null ? settings : new URLSearchParams(nested);
+  const firstS = FIRST_S / Number(settings.get("pace") ?? 1);
+  const roundS = nested === null ? firstS : OTHER_S / Number(own.get("pace") ?? 1);
+  const durationS = firstS * Number(settings.get("rounds") ?? 1);
+  const everyS = own.get("returns") === "freely" ? roundS : firstS * Math.ceil(roundS / firstS);
+  const joinsS = firstS * Number(own.get("at") ?? 0);
+  const times = Math.ceil((durationS - joinsS) / everyS);
+  return {
+    durationS,
+    roundS,
+    plays: {
+      arrangements: [arrangement(own, roundS)],
+      rounds: Array.from({ length: times }, (_, i) => ({ startS: joinsS + i * everyS, plays: 0 })),
+    },
+    scale: [0, 316, 386, 582, 702, 884],
+    tonicHz: 119.7,
+    melody: Array.from({ length: 600 }, (_, i) => (i % 50 < 35 ? Math.round(140 + 30 * Math.sin(i / 20)) : null)),
+    voiceGain: 1,
+  };
+}
+
+function arrangement(settings: URLSearchParams, durationS: number): Arrangement {
   const mapping = settings.get("mapping") ?? "";
   const stepS = 0.1;
   const points = Array.from({ length: Math.round(durationS / stepS) + 1 }, (_, i) => i / 10);
@@ -155,50 +187,44 @@ export function piece(settings: URLSearchParams): Piece {
   // Breathing in and out, from silence into silence.
   const swell = points.map((t, i) => (i === 0 || i === last ? 0 : 0.1 * Math.max(0, Math.sin(t))));
   return {
-    arrangement: {
-      durationS,
-      waves: [
-        [1, 0.3, 0.05],
-        [0.5, 0.4, 0.3, 0.2, 0.1],
-      ],
-      phases: [0, 0.25, 0.5, 0.75, 0],
-      chorus: /field|tonnetz/.test(mapping)
-        ? {
-            stepS,
-            colour: points.map((t) => 0.5 + 0.5 * Math.sin(t / 3)),
-            lines: Array.from({ length: Number(settings.get("voices") ?? 5) }, (_, v) => ({
-              pan: v % 2 === 0 ? -0.4 : 0.4,
-              hz: points.map((t) => 119.7 * 1.25 ** v * (1 + 0.05 * Math.sin(t / 4))),
-              gain: swell,
-            })),
-            breath: null,
-          }
-        : null,
-      strikes: mapping.includes("notes")
-        ? Array.from({ length: 12 }, (_, i) => ({
-            startS: (i * durationS) / 12,
-            ringS: 2.5,
-            hz: 240 * 1.2 ** (i % 5),
-            gain: 0.2,
-            pan: 0,
-            colour: [0.8, 0.2],
-          }))
-        : [],
-      bursts: Array.from({ length: 8 }, (_, i) => ({
-        startS: 1 + (i * durationS) / 9,
-        durationS: 0.12,
-        hz: 5000,
-        q: 1.2,
-        gain: 0.1,
-        pan: 0,
-      })),
-      dry: 1,
-      wet: 0.4,
-    },
-    scale: [0, 316, 386, 582, 702, 884],
-    tonicHz: 119.7,
-    melody: Array.from({ length: 600 }, (_, i) => (i % 50 < 35 ? Math.round(140 + 30 * Math.sin(i / 20)) : null)),
-    voiceGain: 1,
+    durationS,
+    waves: [
+      [1, 0.3, 0.05],
+      [0.5, 0.4, 0.3, 0.2, 0.1],
+    ],
+    phases: [0, 0.25, 0.5, 0.75, 0],
+    chorus: /field|tonnetz/.test(mapping)
+      ? {
+          stepS,
+          colour: points.map((t) => 0.5 + 0.5 * Math.sin(t / 3)),
+          lines: Array.from({ length: Number(settings.get("voices") ?? 5) }, (_, v) => ({
+            pan: v % 2 === 0 ? -0.4 : 0.4,
+            hz: points.map((t) => 119.7 * 1.25 ** v * (1 + 0.05 * Math.sin(t / 4))),
+            gain: swell,
+          })),
+          breath: null,
+        }
+      : null,
+    strikes: mapping.includes("notes")
+      ? Array.from({ length: 12 }, (_, i) => ({
+          startS: (i * durationS) / 12,
+          ringS: 2.5,
+          hz: 240 * 1.2 ** (i % 5),
+          gain: 0.2,
+          pan: 0,
+          colour: [0.8, 0.2],
+        }))
+      : [],
+    bursts: Array.from({ length: 8 }, (_, i) => ({
+      startS: 1 + (i * durationS) / 9,
+      durationS: 0.12,
+      hz: 5000,
+      q: 1.2,
+      gain: 0.1,
+      pan: 0,
+    })),
+    dry: 1,
+    wet: 0.4,
   };
 }
 
@@ -254,8 +280,8 @@ async function backend(page: Page, missed: (path: string) => void): Promise<void
     const meta = r.request().url().includes(VOWEL.id) ? VOWEL : TAKE;
     return r.fulfill({ json: { meta, voiceprint: voiceprint() } satisfies RecordingDetail });
   });
-  await page.route(take("/piece"), (r) =>
-    r.fulfill({ json: piece(new URL(r.request().url()).searchParams) }),
+  await page.route(take("/part"), (r) =>
+    r.fulfill({ json: part(new URL(r.request().url()).searchParams) }),
   );
   await page.route(take("/difference"), (r) =>
     r.fulfill({ json: { verdict: "clear", words: ["brighter", "fuller"] } satisfies Noticed }),

@@ -52,3 +52,14 @@ body {
 mat-icon {
   flex-shrink: 0;
 }
+
+// Which of several parts a heading is about, by its colour on the stage.
+.parted .of-part::before {
+  content: "";
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--part);
+}

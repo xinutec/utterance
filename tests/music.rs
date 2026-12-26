@@ -12,10 +12,17 @@ fn array<'a>(value: &'a Value, key: &str) -> &'a Vec<Value> {
         .unwrap_or_else(|| panic!("no {key} in {value}"))
 }
 
-/// Whether a piece has tones in it. Consonants do not count: every piece carries
+/// What a part plays the first time round.
+fn arrangement(part: &Value) -> &Value {
+    let plays = &part["plays"];
+    let first = array(plays, "rounds")[0]["plays"].as_u64().unwrap();
+    &array(plays, "arrangements")[first as usize]
+}
+
+/// Whether a part has tones in it. Consonants do not count: every part carries
 /// them, so tones that fell silent would hide behind them.
-fn sings(piece: &Value) -> bool {
-    let piece = &piece["arrangement"];
+fn sings(part: &Value) -> bool {
+    let piece = arrangement(part);
     let sung = |line: &Value| array(line, "gain").iter().any(|g| g.as_f64() > Some(0.0));
     let chorus = &piece["chorus"];
     !chorus.is_null() && array(chorus, "lines").iter().any(sung)
@@ -36,7 +43,7 @@ async fn every_position_of_every_slider_makes_a_sound() {
                 let mapping = mapping.as_str().unwrap();
                 let query = format!("mapping={mapping}&{name}={value}");
                 let piece = app
-                    .get(&format!("/api/recordings/{id}/piece?{query}"))
+                    .get(&format!("/api/recordings/{id}/part?{query}"))
                     .await
                     .worked();
                 assert!(sings(&piece), "{query} is silent");
@@ -56,7 +63,7 @@ async fn what_is_published_can_be_asked_for() {
     for mapping in mappings {
         assert!(!mapping["about"].as_str().unwrap().is_empty());
         let name = mapping["name"].as_str().unwrap();
-        app.get(&format!("/api/recordings/{id}/piece?mapping={name}"))
+        app.get(&format!("/api/recordings/{id}/part?mapping={name}"))
             .await
             .worked();
     }
@@ -75,7 +82,7 @@ async fn every_mood_can_be_played_and_none_is_another() {
     let mut seen = Vec::new();
     for mood in moods {
         let settings = mood["settings"].as_str().unwrap();
-        let path = format!("/api/recordings/{id}/piece?{settings}");
+        let path = format!("/api/recordings/{id}/part?{settings}");
         let piece = app.get(&path).await.worked();
         assert!(sings(&piece), "{mood} is silent");
         assert!(!seen.contains(&piece), "{mood} is another by a new name");
@@ -87,7 +94,7 @@ async fn every_mood_can_be_played_and_none_is_another() {
 async fn a_piece_needs_nothing_more_to_be_played() {
     let (app, id) = TestApp::singing().await;
     let reply = app
-        .get(&format!("/api/recordings/{id}/piece?mapping=field,notes"))
+        .get(&format!("/api/recordings/{id}/part?mapping=field,notes"))
         .await;
     let sent = reply.worked();
     assert_eq!(array(&sent, "scale").len(), 7);
@@ -96,7 +103,7 @@ async fn a_piece_needs_nothing_more_to_be_played() {
             .iter()
             .any(|hz| hz.as_f64() > Some(100.0))
     );
-    let piece = &sent["arrangement"];
+    let piece = arrangement(&sent);
     let chorus = &piece["chorus"];
     let points = array(chorus, "colour").len();
     let covered = (points - 1) as f64 * chorus["stepS"].as_f64().unwrap();
@@ -115,7 +122,7 @@ async fn a_piece_needs_nothing_more_to_be_played() {
 async fn a_piece_travels_zipped() {
     // A quarter of a megabyte of digits, asked for at every move of a slider.
     let (app, id) = TestApp::singing().await;
-    let path = format!("/api/recordings/{id}/piece");
+    let path = format!("/api/recordings/{id}/part");
     let plain = app.get(&path).await;
     let zipped = app.get_with(&path, &[("accept-encoding", "gzip")]).await;
     assert_eq!(zipped.header("content-encoding"), "gzip");
@@ -132,8 +139,13 @@ async fn a_request_that_makes_no_sense_is_refused_and_not_guessed_at() {
         "mapping=field,tonnetz",
         "mapping=,",
         "calibration=0123456789abcdef",
+        // A part needs a take, and one it can play; and there can be too many.
+        "part=mapping%3Dnotes",
+        "part=take%3D0123456789abcdef%26mapping%3Dopera",
+        "part=take%3D0123456789abcdef%26returns%3Dnever",
+        &["part=take%3D0123456789abcdef"; 9].join("&"),
     ] {
-        for path in ["piece", "render"] {
+        for path in ["part", "render"] {
             let reply = app
                 .get(&format!("/api/recordings/{id}/{path}?{query}"))
                 .await;
@@ -169,8 +181,8 @@ async fn the_file_to_keep_is_the_piece_with_a_name() {
     assert_eq!(file.header("content-length"), file.body.len().to_string());
     let reader = hound::WavReader::new(file.body.as_slice()).unwrap();
     let seconds = f64::from(reader.duration()) / f64::from(reader.spec().sample_rate);
-    // Nine seconds, at half the pace.
-    assert!((seconds - 18.0).abs() < 0.01, "{seconds} s");
+    // Nine seconds at half the pace, and until the room is quiet.
+    assert!((seconds - 20.6).abs() < 0.1, "{seconds} s");
     assert_eq!(app.get(&path).await.body, file.body);
 }
 
@@ -215,4 +227,171 @@ async fn what_changed_is_said_as_a_listener_would() {
 
     let nonsense = app.get(&between(usual, "mapping=opera")).await;
     assert_eq!(nonsense.refused(StatusCode::BAD_REQUEST), "bad_request");
+}
+
+/// A take three seconds long to play over the others.
+async fn another(app: &TestApp) -> String {
+    app.take("another", "material", common::talking(3.0)).await
+}
+
+#[tokio::test]
+async fn every_role_can_be_played_over_a_take() {
+    let (app, id) = TestApp::singing().await;
+    let controls = app.get("/api/controls").await.worked();
+    let roles = array(&controls, "roles");
+    assert!(roles.len() > 1);
+    for role in roles {
+        let settings = role["settings"].as_str().unwrap();
+        let nested = settings.replace('&', "%26").replace('=', "%3D");
+        let part = app
+            .get(&format!(
+                "/api/recordings/{id}/part?part=take%3D{id}%26{nested}"
+            ))
+            .await
+            .worked();
+        assert!(sings(&part), "{role} is silent");
+    }
+}
+
+fn starts(part: &Value) -> Vec<f64> {
+    let rounds = array(&part["plays"], "rounds").iter();
+    rounds
+        .map(|round| (round["startS"].as_f64().unwrap() * 100.0).round() / 100.0)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_part_plays_over_the_take_as_often_as_it_fits() {
+    let (app, id) = TestApp::singing().await;
+    let other = another(&app).await;
+    let part = |over: &str| {
+        let over = over.replace('&', "%26").replace('=', "%3D");
+        format!("/api/recordings/{id}/part?rounds=2&part=take%3D{other}{over}")
+    };
+    // Nine seconds, twice: with each round of them, or one after another.
+    let together = app.get(&part("")).await.worked();
+    assert_eq!(together["durationS"], 18.0);
+    assert_eq!(starts(&together), [0.0, 9.0]);
+    assert_eq!(array(&together["plays"], "arrangements").len(), 1);
+    let later = app.get(&part("&at=0.5")).await.worked();
+    assert_eq!(starts(&later), [4.5, 13.5]);
+    let freely = app.get(&part("&returns=freely&pace=0.75")).await.worked();
+    assert_eq!(starts(&freely), [0.0, 4.0, 8.0, 12.0, 16.0]);
+    // It meets other chords each time, and the last time the end of the piece.
+    assert_eq!(array(&freely["plays"], "arrangements").len(), 5);
+    let last = &array(&freely["plays"], "arrangements")[4];
+    assert!((last["durationS"].as_f64().unwrap() - 2.0).abs() < 0.05);
+}
+
+#[tokio::test]
+async fn a_part_takes_its_notes_from_the_take_it_plays_over() {
+    let (app, id) = TestApp::singing().await;
+    let other = another(&app).await;
+    let first = app
+        .get(&format!("/api/recordings/{id}/part?mapping=tonnetz"))
+        .await
+        .worked();
+    let bells = |path: String| {
+        let app = &app;
+        async move {
+            let sent = app.get(&path).await.worked();
+            let strikes = array(arrangement(&sent), "strikes").iter();
+            strikes
+                .map(|s| [&s["startS"], &s["hz"]].map(|v| v.as_f64().unwrap()))
+                .collect::<Vec<_>>()
+        }
+    };
+    let chorus = &arrangement(&first)["chorus"];
+    let step_s = chorus["stepS"].as_f64().unwrap();
+    // How far each bell is from the nearest note sounding, in cents, whatever the octave.
+    let off = |bells: &[[f64; 2]]| -> f64 {
+        let each = bells.iter().map(|[start, hz]| {
+            let lines = array(chorus, "lines").iter();
+            lines
+                .map(|line| {
+                    let there = &array(line, "hz")[(start / step_s) as usize];
+                    let octaves = (hz / there.as_f64().unwrap()).log2();
+                    1200.0 * (octaves - octaves.round()).abs()
+                })
+                .fold(f64::INFINITY, f64::min)
+        });
+        each.fold(0.0, f64::max)
+    };
+    let over = bells(format!(
+        "/api/recordings/{id}/part?mapping=tonnetz&part=take%3D{other}%26mapping%3Dnotes"
+    ))
+    .await;
+    let alone = bells(format!("/api/recordings/{other}/part?mapping=notes")).await;
+    assert_eq!(over.len(), alone.len());
+    // As near as the voice's own unsteadiness lets them.
+    assert!(off(&over) < 40.0, "{} cents off", off(&over));
+    assert!(
+        off(&alone) > 60.0,
+        "only {} cents off by itself",
+        off(&alone)
+    );
+}
+
+#[tokio::test]
+async fn parts_are_sent_one_at_a_time() {
+    let (app, id) = TestApp::singing().await;
+    let part = format!("part=take%3D{id}");
+    let two = app
+        .get(&format!("/api/recordings/{id}/part?{part}&{part}"))
+        .await;
+    assert_eq!(two.refused(StatusCode::BAD_REQUEST), "bad_request");
+    let gone = app
+        .get(&format!(
+            "/api/recordings/{id}/part?part=take%3D0123456789abcdef"
+        ))
+        .await;
+    assert_eq!(gone.refused(StatusCode::NOT_FOUND), "not_found");
+}
+
+/// Loudest sample and mean power of a file.
+fn measured(file: &[u8]) -> (f64, f64, f64) {
+    let mut reader = hound::WavReader::new(file).unwrap();
+    let rate = f64::from(reader.spec().sample_rate);
+    let samples: Vec<f64> = reader
+        .samples::<i16>()
+        .map(|s| f64::from(s.unwrap()) / 32768.0)
+        .collect();
+    let peak = samples.iter().fold(0.0f64, |most, x| most.max(x.abs()));
+    let power = samples.iter().map(|x| x * x).sum::<f64>() / samples.len() as f64;
+    (samples.len() as f64 / 2.0 / rate, peak, power)
+}
+
+#[tokio::test]
+async fn the_file_has_every_part_in_it_and_is_no_louder() {
+    let (app, id) = TestApp::singing().await;
+    let other = another(&app).await;
+    let file = |settings: &str| format!("/api/recordings/{id}/render?mapping=tonnetz{settings}");
+    let part = |more: &str| format!("&part=take%3D{other}%26mapping%3Dnotes{more}");
+    let one = app.get(&file("")).await.body;
+    let two = app.get(&file(&part(""))).await.body;
+    assert_ne!(one, two);
+    let ((_, _, alone), (_, peak, together)) = (measured(&one), measured(&two));
+    let louder = 10.0 * (together / alone).log10();
+    assert!(louder.abs() < 2.0, "{louder:.1} dB louder with a part more");
+    assert!(peak <= 1.0);
+    // Muted, it is gone, and what is left is no louder for it.
+    let (_, _, muted) = measured(&app.get(&file(&part("%26muted%3Dtrue"))).await.body);
+    let softer = 10.0 * (muted / alone).log10();
+    assert!(
+        (softer + 3.0).abs() < 0.2,
+        "{softer:.1} dB with half of it muted"
+    );
+    // Three times round is three times as long.
+    let (seconds, ..) = measured(&app.get(&file("&rounds=3")).await.body);
+    assert!((seconds - 29.6).abs() < 0.2, "{seconds} s");
+}
+
+#[tokio::test]
+async fn a_part_more_is_something_to_hear() {
+    let (app, id) = TestApp::singing().await;
+    let other = another(&app).await;
+    let b = format!("mapping%3Dfield%26part%3Dtake%253D{other}%2526height%253D1");
+    let path = format!("/api/recordings/{id}/difference?at=0.3&a=mapping%3Dfield&b={b}");
+    let noticed = app.get(&path).await.worked();
+    assert_eq!(noticed["verdict"], "clear", "{noticed}");
 }

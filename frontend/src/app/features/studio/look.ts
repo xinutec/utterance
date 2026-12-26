@@ -3,18 +3,57 @@
  * times a second is only drawing.
  *
  * Height is pitch, thickness loudness, and colour the colour of the tone, dark to
- * bright. Everything on the stage is something that sounds.
+ * bright: each part in colours of its own. Everything on the stage is something that
+ * sounds.
  */
 
-import type { Piece } from "../../models";
+import type { Arrangement, Part } from "../../models";
 
 /** The colours tones go through from the darkest to the brightest, as red, green and blue. */
-const TONES: readonly (readonly [number, number, number])[] = [
-  [74, 72, 255],
-  [150, 70, 255],
-  [255, 82, 160],
-  [255, 182, 92],
+export type Palette = readonly (readonly [number, number, number])[];
+
+/** One for each part, and round again for more. */
+const PALETTES: readonly [Palette, ...Palette[]] = [
+  [
+    [74, 72, 255],
+    [150, 70, 255],
+    [255, 82, 160],
+    [255, 182, 92],
+  ],
+  [
+    [0, 104, 170],
+    [0, 176, 176],
+    [84, 220, 140],
+    [226, 240, 120],
+  ],
+  [
+    [176, 40, 40],
+    [240, 90, 50],
+    [255, 160, 60],
+    [255, 226, 150],
+  ],
+  [
+    [36, 92, 230],
+    [56, 156, 255],
+    [120, 212, 255],
+    [214, 244, 255],
+  ],
+  [
+    [150, 24, 140],
+    [220, 56, 190],
+    [255, 124, 210],
+    [255, 204, 232],
+  ],
 ];
+
+export function paletteOf(part: number): Palette {
+  return PALETTES[part % PALETTES.length] ?? PALETTES[0];
+}
+
+/** The one colour that stands for a part off the stage. */
+export function colourOf(part: number): string {
+  return tint(0.6, 1, 0, paletteOf(part));
+}
 
 /** Bars the whole piece is drawn in, along the bottom. */
 const BARS = 160;
@@ -33,7 +72,9 @@ interface Ribbon {
   readonly width: Float32Array;
 }
 
+/** Once through a part. */
 export interface Look {
+  readonly palette: Palette;
   readonly durationS: number;
   readonly stepS: number;
   readonly ribbons: readonly Ribbon[];
@@ -42,13 +83,51 @@ export interface Look {
   readonly breath: Float32Array;
   readonly strikes: readonly Star[];
   readonly sparks: readonly Spark[];
-  /** The speaker's own melody in octaves, spread over the piece; NaN where there is none. */
+  /** The speaker's own melody in octaves, spread over so many seconds; NaN where there is none. */
   readonly melody: Float32Array;
+  readonly melodyS: number;
+  /** Whether it is the first part's, which stands out. */
+  readonly leads: boolean;
   /** The lowest and highest pitch there is to show. */
   readonly low: number;
   readonly high: number;
-  /** The whole piece in {@link BARS} bars: how loud, and which colour. */
-  readonly bars: readonly { readonly height: number; readonly colour: number }[];
+}
+
+/** One of the bars a whole piece is drawn in: how loud, and which colour. */
+export interface Bar {
+  readonly height: number;
+  readonly colour: number;
+}
+
+/** One part of a piece. Its rounds differ only in their notes, and are looked at as they come into view. */
+export class PartLook {
+  /** All of the piece in a row, what the part does in it. */
+  readonly bars: readonly Bar[];
+  readonly low: number;
+  readonly high: number;
+  readonly palette: Palette;
+  private readonly seen = new Map<number, Look>();
+
+  constructor(
+    readonly part: Part,
+    /** Which of the parts it is, by which it has its colours. */
+    readonly place: number,
+  ) {
+    this.palette = paletteOf(place);
+    const first = this.round(0);
+    this.low = first?.low ?? Infinity;
+    this.high = first?.high ?? -Infinity;
+    this.bars = first ? bars(first, part) : [];
+  }
+
+  /** How one of its arrangements looks. */
+  round(plays: number): Look | null {
+    const arrangement = this.part.plays.arrangements[plays];
+    if (!arrangement) return null;
+    const held = this.seen.get(plays) ?? look(arrangement, this.part, this.place);
+    this.seen.set(plays, held);
+    return held;
+  }
 }
 
 /** One struck note. */
@@ -68,8 +147,11 @@ export interface Spark {
   readonly strength: number;
 }
 
-export function look({ arrangement, melody }: Piece): Look {
-  const { chorus, strikes, bursts, durationS } = arrangement;
+export function look(
+  { chorus, strikes, bursts, durationS }: Arrangement,
+  { melody, roundS }: Pick<Part, "melody" | "roundS">,
+  place = 0,
+): Look {
   const loudest = peak((chorus?.lines ?? []).map((l) => peak(l.gain)));
   const ribbons = (chorus?.lines ?? []).map((line) => ({
     pitch: Float32Array.from(line.hz, Math.log2),
@@ -94,7 +176,9 @@ export function look({ arrangement, melody }: Piece): Look {
   const low = Math.min(...reaches.map((r) => r.low), 9);
   const high = Math.max(...reaches.map((r) => r.high), low + 1);
 
-  const view: Omit<Look, "bars"> = {
+  return {
+    palette: paletteOf(place),
+    leads: place === 0,
     durationS,
     stepS: chorus?.stepS ?? 1,
     ribbons,
@@ -114,23 +198,25 @@ export function look({ arrangement, melody }: Piece): Look {
       strength: Math.sqrt(b.gain / hiss),
     })),
     melody: line,
+    melodyS: roundS,
     low: low - MARGIN,
     high: high + MARGIN,
   };
-  return { ...view, bars: bars(view) };
 }
 
-/** The whole piece in a row of bars. */
-function bars(view: Omit<Look, "bars">): Look["bars"] {
-  const each = view.durationS / BARS;
+/** All of a piece in a row of bars, going by the first of a part's rounds: the others are as loud. */
+function bars(first: Look, { durationS, plays }: Part): Bar[] {
+  const each = durationS / BARS;
   const raw = Array.from({ length: BARS }, (_, i) => {
-    const point = Math.min(view.colour.length - 1, Math.round(((i + 0.5) * each) / view.stepS));
-    const sung = view.ribbons.reduce((sum, r) => sum + (r.width[point] ?? 0), 0);
-    const ringing = view.strikes.reduce((sum, s) => {
-      const age = (i + 0.5) * each - s.at;
+    const round = plays.rounds.filter(({ startS }) => startS <= (i + 0.5) * each).at(-1);
+    const at = (i + 0.5) * each - (round?.startS ?? Infinity);
+    const point = Math.round(at / first.stepS);
+    const sung = first.ribbons.reduce((sum, r) => sum + (r.width[point] ?? 0), 0);
+    const ringing = first.strikes.reduce((sum, s) => {
+      const age = at - s.at;
       return age < 0 ? sum : sum + s.size * Math.exp((-4 * age) / s.rings);
     }, 0);
-    return { height: sung + ringing, colour: view.colour[point] ?? 0.6 };
+    return { height: sung + ringing, colour: first.colour[point] ?? 0.6 };
   });
   // Against its own loudest, or speech would be a row of dots.
   const tallest = peak(raw.map((bar) => bar.height));
@@ -159,9 +245,9 @@ function peak(values: Iterable<number>): number {
 }
 
 /** The colour of a tone, `light` of the way to white, as CSS. */
-export function tint(colour: number, alpha: number, light = 0): string {
-  const place = Math.min(1, Math.max(0, colour)) * (TONES.length - 1);
-  const [from, to] = [TONES[Math.floor(place)], TONES[Math.ceil(place)]];
+export function tint(colour: number, alpha: number, light = 0, palette = paletteOf(0)): string {
+  const place = Math.min(1, Math.max(0, colour)) * (palette.length - 1);
+  const [from, to] = [palette[Math.floor(place)], palette[Math.ceil(place)]];
   if (!from || !to) return "transparent";
   const mix = (i: 0 | 1 | 2): number => {
     const tone = from[i] + (to[i] - from[i]) * (place % 1);

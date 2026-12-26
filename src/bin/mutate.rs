@@ -175,6 +175,35 @@ const MUTANTS: &[Mutant] = &[
         claim: "loudness: what the room gives back counts too",
         expect: Expect::Killed,
     },
+    // ---- utterance-mapping: parts ----
+    Mutant {
+        file: "utterance-mapping/src/over.rs",
+        from: "if (wanted - here).abs() > 0.5 + HOLD {",
+        to: "if (wanted - here).abs() > 0.5 {",
+        claim: "parts: a voice between two notes does not tremble",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-mapping/src/over.rs",
+        from: "let chord = ground.at(from_s + i as f32 * field.hop_s);",
+        to: "let chord = ground.at(i as f32 * field.hop_s);",
+        claim: "parts: a part hears the chord that sounds where it joins in",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-mapping/src/rounds.rs",
+        from: "(own_s / first_s - LATE).ceil().max(1.0)",
+        to: "(own_s / first_s).ceil().max(1.0)",
+        claim: "rounds: a hand that stops a little late has not sung two rounds",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-realisation/src/piece.rs",
+        from: ".map(|level| level / all.max(f32::MIN_POSITIVE))",
+        to: ".map(|level| level / 1.0f32.max(0.0 * all))",
+        claim: "balance: several parts are no louder than one",
+        expect: Expect::Killed,
+    },
     // ---- utterance-hearing ----
     Mutant {
         file: "utterance-hearing/src/harmony.rs",

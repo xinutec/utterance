@@ -4,7 +4,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 
 import type * as Performer from "../src/app/audio/performance";
-import type { Arrangement } from "../src/app/models";
 
 /**
  * The browser's performance against Rust's, which is what a piece sounds like when
@@ -18,7 +17,8 @@ interface Scene {
   readonly name: string;
   readonly windowS: number;
   readonly withinDb: number;
-  readonly arrangement: Arrangement;
+  readonly durationS: number;
+  readonly parts: readonly Performer.Voice[];
   readonly heard: readonly Stretch[];
 }
 
@@ -35,11 +35,11 @@ const PERFORMER = transpileModule(readFileSync("src/app/audio/performance.ts", "
 /** Play a piece from `fromS` on in a room that answers with one click, `echoS` later. */
 function heard(
   page: Page,
-  { arrangement, windowS }: Pick<Scene, "arrangement" | "windowS">,
+  { parts, durationS, windowS }: Pick<Scene, "parts" | "durationS" | "windowS">,
   { fromS = 0, echoS = 0 } = {},
 ): Promise<Stretch[]> {
   return page.evaluate(
-    async ({ code, arrangement, windowS, fromS, echoS }) => {
+    async ({ code, parts, durationS, windowS, fromS, echoS }) => {
       // The same noise every time, so that a run that passed passes again.
       let state = 1;
       Math.random = () => {
@@ -47,9 +47,9 @@ function heard(
         return state / 2_147_483_647;
       };
       const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-      const { Performance, SAMPLE_RATE, openHall } = (await import(url)) as typeof Performer;
+      const { Ensemble, SAMPLE_RATE, openHall } = (await import(url)) as typeof Performer;
 
-      const length = Math.round((arrangement.durationS - fromS) * SAMPLE_RATE);
+      const length = Math.round((durationS - fromS) * SAMPLE_RATE);
       const ctx = new OfflineAudioContext(2, length, SAMPLE_RATE);
       // At a level of its own in each ear, neither of them one: that is for the hall to see to.
       const echoes = [0.2, 0.6].map((level) => {
@@ -58,7 +58,7 @@ function heard(
         return ear;
       });
       const hall = openHall(ctx, echoes, ctx.destination);
-      new Performance(hall, arrangement, 0, fromS, 0).schedule(Infinity);
+      new Ensemble(hall, parts, 0, fromS, 0).schedule(Infinity);
       const sound = await ctx.startRendering();
 
       const level = (x: Float32Array): number =>
@@ -72,7 +72,7 @@ function heard(
         return [a ?? NaN, b ?? NaN, c ?? NaN, d ?? NaN];
       });
     },
-    { code: PERFORMER, arrangement, windowS, fromS, echoS },
+    { code: PERFORMER, parts, durationS, windowS, fromS, echoS },
   );
 }
 
@@ -96,7 +96,7 @@ for (const scene of scenes) {
 }
 
 test("a piece taken up halfway goes on as it would have", async ({ page }) => {
-  for (const scene of scenes.filter((s) => s.name === "voices" || s.name === "bells")) {
+  for (const scene of scenes.filter((s) => ["voices", "bells", "parts"].includes(s.name))) {
     const whole = await heard(page, scene);
     const rest = await heard(page, scene, { fromS: 1.1 });
     const gone = Math.round(1.1 / scene.windowS);
@@ -110,7 +110,11 @@ test("the room answers each ear with its own echo, as loudly as it is asked to",
   if (!voices) throw new Error("no scenes");
   const { windowS } = voices;
   const dry = await heard(page, voices);
-  const wet = await heard(page, { windowS, arrangement: { ...voices.arrangement, dry: 0, wet: 0.5 } }, { echoS: windowS });
+  const parts = voices.parts.map(({ plays, gain }) => ({
+    plays: { ...plays, arrangements: plays.arrangements.map((a) => ({ ...a, dry: 0, wet: 0.5 })) },
+    gain,
+  }));
+  const wet = await heard(page, { ...voices, parts }, { echoS: windowS });
   const half = 20 * Math.log10(0.5);
   const quieter = dry.map((stretch): Stretch => {
     const [a, b, c, d] = stretch.map((db) => Math.max(-70, db + half));

@@ -32,7 +32,8 @@
 
 .whole {
   position: relative;
-  height: 2.25rem;
+  // A lane for every part, and no less than a finger needs.
+  height: max(2.25rem, 0.9rem * var(--lanes, 1));
   margin: var(--row-margin, 0 0.75rem 0.5rem);
 }
 

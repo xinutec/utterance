@@ -1,12 +1,12 @@
 /**
- * One arrangement performed live, by the browser's own oscillators.
+ * Arrangements performed live, by the browser's own oscillators.
  *
- * `utterance-realisation/src/perform.rs` plays the same arrangement into a file, and
- * the two must sound alike: whatever shapes the sound is settled in the arrangement,
- * and nothing is decided here. `e2e/performance.spec.ts` compares them.
+ * `utterance-realisation/src/perform.rs` plays the same ones into a file, and the two
+ * must sound alike: whatever shapes the sound is settled in the arrangement, and nothing
+ * is decided here. `e2e/performance.spec.ts` compares them.
  */
 
-import type { Arrangement, Burst, Chorus, Line, Strike } from "../models";
+import type { Arrangement, Burst, Chorus, Line, Loop, Strike } from "../models";
 
 /** The rate arrangements are worked out for, and so the rate to perform them at. */
 export const SAMPLE_RATE = 44_100;
@@ -92,11 +92,6 @@ export class Performance {
     if (piece.chorus) this.sing(piece.chorus, point);
   }
 
-  /** How far into the piece context time `now` is. */
-  position(now: number): number {
-    return now - this.origin;
-  }
-
   /**
    * Put on every strike and burst that begins before context time `until`. A piece
    * has hundreds, and most of them are minutes away.
@@ -112,6 +107,12 @@ export class Performance {
       this.hiss(next);
       this.burst += 1;
     }
+  }
+
+  /** Whether there is nothing more to come, and nothing left sounding. */
+  get over(): boolean {
+    const { strikes, bursts } = this.piece;
+    return this.strike >= strikes.length && this.burst >= bursts.length && this.sources.size === 0;
   }
 
   /** Fade out from context time `at`, and stop. What the room still holds rings on. */
@@ -257,6 +258,123 @@ export class Performance {
     if (source instanceof AudioBufferSourceNode) source.start(at, from);
     else source.start(at);
     source.stop(at + lasts);
+  }
+}
+
+/** What one part plays, and how loud: silent at 0. */
+export interface Voice {
+  readonly plays: Loop;
+  readonly gain: number;
+}
+
+/** How quickly a part gets louder or softer under a hand, as a time constant. */
+const BALANCE_S = 0.03;
+
+/** Once through a whole piece: every part of it on one clock. */
+export class Ensemble {
+  /** Context time at which the piece would have begun. */
+  readonly origin: number;
+  private seats: readonly Seat[] = [];
+
+  /** Begin at context time `at`, `from` seconds into the piece, over `fadeS`. */
+  constructor(
+    private readonly hall: Hall,
+    voices: readonly Voice[],
+    at: number,
+    from: number,
+    fadeS: number,
+  ) {
+    this.origin = at - from;
+    this.play(voices, at, fadeS);
+  }
+
+  /** Whether every part has played its last. */
+  get over(): boolean {
+    return this.seats.every((seat) => seat.over);
+  }
+
+  /** How far into the piece context time `now` is. */
+  position(now: number): number {
+    return now - this.origin;
+  }
+
+  /** Have these sound from context time `at` on, and nothing else. What sounds already goes on. */
+  play(voices: readonly Voice[], at: number, fadeS: number): void {
+    const leaving = [...this.seats];
+    this.seats = voices
+      .filter((voice) => voice.gain > 0)
+      .map(({ plays, gain }) => {
+        const held = leaving.findIndex((seat) => seat.plays === plays);
+        const [seat] = held < 0 ? [] : leaving.splice(held, 1);
+        seat?.balance(gain, at);
+        return seat ?? new Seat(this.hall, plays, gain, this.origin, at, fadeS);
+      });
+    for (const seat of leaving) seat.leave(at, fadeS);
+  }
+
+  /** Put on everything that begins before context time `until`. */
+  schedule(until: number): void {
+    for (const seat of this.seats) seat.schedule(until);
+  }
+
+  leave(at: number, fadeS: number): void {
+    for (const seat of this.seats) seat.leave(at, fadeS);
+  }
+}
+
+/** One part of an ensemble, which plays its rounds one after another. */
+class Seat {
+  private readonly hall: Hall;
+  /** Its own way to the notes and to the room, for how loud it is. */
+  private readonly ways: readonly GainNode[];
+  /** The first round not yet begun. */
+  private next = 0;
+  private readonly rounds = new Set<Performance>();
+
+  constructor(
+    hall: Hall,
+    readonly plays: Loop,
+    gain: number,
+    private readonly origin: number,
+    private readonly at: number,
+    private readonly fadeS: number,
+  ) {
+    const [notes, room] = [new GainNode(hall.ctx, { gain }), new GainNode(hall.ctx, { gain })];
+    notes.connect(hall.notes);
+    room.connect(hall.room);
+    this.ways = [notes, room];
+    this.hall = { ...hall, notes, room };
+  }
+
+  get over(): boolean {
+    return this.next >= this.plays.rounds.length && this.rounds.size === 0;
+  }
+
+  balance(gain: number, at: number): void {
+    for (const way of this.ways) way.gain.setTargetAtTime(gain, at, BALANCE_S);
+  }
+
+  schedule(until: number): void {
+    const { rounds, arrangements } = this.plays;
+    for (let round = rounds[this.next]; round; round = rounds[this.next]) {
+      const begins = this.origin + round.startS;
+      if (begins >= until) break;
+      this.next += 1;
+      const arrangement = arrangements[round.plays];
+      // Over before this began.
+      if (!arrangement || begins + arrangement.durationS <= this.at) continue;
+      const late = Math.max(0, this.at - begins);
+      const fadeS = late > 0 ? this.fadeS : 0;
+      this.rounds.add(new Performance(this.hall, arrangement, begins + late, late, fadeS));
+    }
+    for (const round of this.rounds) {
+      round.schedule(until);
+      if (round.over) this.rounds.delete(round);
+    }
+  }
+
+  leave(at: number, fadeS: number): void {
+    for (const round of this.rounds) round.leave(at, fadeS);
   }
 }
 

@@ -2,7 +2,7 @@
   matFab
   type="button"
   class="play"
-  [disabled]="state.piece() === null"
+  [disabled]="state.music() === null"
   [attr.aria-label]="player.playing() ? 'Stop' : 'Play'"
   (click)="player.toggle()"
 >
@@ -60,7 +60,7 @@
     {{ words }}
   }
 </p>
-@if (state.piece() && !state.changed()) {
+@if (state.music() && !state.changed()) {
   <p class="noticed quiet">Change something, and hear it against this.</p>
 }
 

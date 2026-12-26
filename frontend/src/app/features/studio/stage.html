@@ -13,7 +13,7 @@
   <p class="silent">No vowels were found in this take, and the bells ring on vowels.</p>
 }
 
-<div class="whole">
+<div class="whole" [style.--lanes]="lanes()">
   <canvas #overview class="overview" aria-hidden="true"></canvas>
   <!--
     The slider somebody at a keyboard or a screen reader has, laid over the picture
@@ -25,7 +25,7 @@
     min="0"
     [max]="places"
     [value]="place()"
-    [disabled]="piece() === null"
+    [disabled]="music() === null"
     aria-label="Place in the piece"
     [attr.aria-valuetext]="player.at() | clock"
     (input)="seek($event)"

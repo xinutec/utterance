@@ -1,8 +1,10 @@
 import { Injectable, computed, effect, inject, signal } from "@angular/core";
 
-import type { Piece } from "../models";
 import { RecordingsApi } from "../recordings-api";
-import { type Hall, Performance, SAMPLE_RATE, openHall } from "./performance";
+import { type Music, type Playing, carriedOver, durationOf, inStep } from "./music";
+import { Originals } from "./originals";
+import { Ensemble, type Hall, SAMPLE_RATE, type Voice, openHall } from "./performance";
+import { useAudioFor } from "./session";
 import { decodeStereo } from "./wav";
 
 /** How far ahead strikes and consonants are put on. Past the second a page in the background is woken only once in. */
@@ -19,21 +21,12 @@ const TOUCH_S = 0.03;
 /** The room goes on ringing this long after the last note. */
 const TAIL_S = 3;
 
-/** How far the recording may slip from the piece before it is put back. */
-const SLIP_S = 0.12;
-
-/** What is played: a piece, and the recording it was made from. */
-interface Loaded {
-  readonly piece: Piece;
-  readonly recordingId: string;
-}
-
 /**
- * Plays a piece, live: one can be put in place of another without a pause, at the
- * same moment of the music, which is what makes a slider something to play with.
+ * Plays music, live: one piece can be put in place of another without a pause, at the
+ * same moment of it, which is what makes a slider something to play with.
  *
- * Root-provided because a page has one pair of speakers. Whoever loads a piece
- * closes the player when they leave.
+ * Root-provided because a page has one pair of speakers. Whoever loads music closes the
+ * player when they leave.
  */
 @Injectable({ providedIn: "root" })
 export class Player {
@@ -43,41 +36,57 @@ export class Player {
   /** Seconds into the piece, a few times a second. A picture asks `now()` instead. */
   readonly at = signal(0);
   readonly loops = signal(true);
-  /** From the music alone at 0 to the recording alone at 1. */
+  /** From the music alone at 0 to the recordings alone at 1. */
   readonly voice = signal(0);
   /** Why nothing sounds, when it should. */
   readonly trouble = signal<string | null>(null);
 
-  private readonly loaded = signal<Loaded | null>(null);
-  readonly durationS = computed(() => this.loaded()?.piece.arrangement.durationS ?? 0);
+  private readonly loaded = signal<Music | null>(null);
+  readonly durationS = computed(() => {
+    const music = this.loaded();
+    return music ? durationOf(music) : 0;
+  });
+  /** Seconds in a round of the first part, and how many parts there are. */
+  readonly roundS = computed(() => this.loaded()?.[0].part.roundS ?? 0);
+  readonly parts = computed(() => this.loaded()?.length ?? 0);
 
   private stage: Stage | null = null;
   private opening: Promise<Stage> | null = null;
-  private current: Performance | null = null;
+  private current: Ensemble | null = null;
   /** Where in the piece the current performance took over; -1 for an encore, which follows on from the end. */
   private from = 0;
   /** The same piece again, already put on for when this one ends. */
-  private encore: Performance | null = null;
+  private encore: Ensemble | null = null;
+  /** The time before, of which a part may still be sounding that began late. */
+  private last: Ensemble | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private silence: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     effect(() => {
-      this.balance(this.voice(), this.loaded()?.piece.voiceGain ?? 1);
+      this.balance(this.voice());
     });
   }
 
-  /**
-   * Play this piece from now on, from the same place: the same share of the way
-   * through, since another pace is another length.
-   */
-  load(piece: Piece, recordingId: string): void {
-    const before = this.durationS();
+  /** Play this music from now on, from the same place in it. */
+  load(music: Music): void {
+    const before = this.loaded();
+    const soon = this.soon();
     // Where the old one will have got to when the new one takes over.
-    const reached = this.playing() ? this.current?.position(this.soon()) : this.at();
-    const share = before > 0 ? ((reached ?? 0) / before) % 1 : 0;
-    this.loaded.set({ piece, recordingId });
-    const at = Math.max(share, 0) * piece.arrangement.durationS;
+    const reached = (this.playing() ? this.current?.position(soon) : null) ?? this.at();
+    this.loaded.set(music);
+    if (this.playing() && inStep(before, music)) {
+      // What has not changed need not stop.
+      for (const sounding of [this.last, this.current]) {
+        sounding?.play(voices(music), soon, CROSSFADE_S);
+        sounding?.schedule(soon + AHEAD_S);
+      }
+      this.encore?.leave(soon, 0);
+      this.encore = null;
+      this.accompany();
+      return;
+    }
+    const at = carriedOver(before, music, reached);
     if (this.playing()) this.perform(at, CROSSFADE_S);
     else this.at.set(at);
   }
@@ -121,6 +130,11 @@ export class Player {
     if (this.playing()) this.perform(at, TOUCH_S);
   }
 
+  /** Whether the piece came round by itself since it was last begun somewhere. */
+  get again(): boolean {
+    return this.from < 0;
+  }
+
   /** Seconds into the piece at this instant, as it comes out of the speaker. */
   now(): number {
     const { stage, current } = this;
@@ -149,7 +163,7 @@ export class Player {
     const { stage } = this;
     if (!stage) return;
     this.clear(stage.ctx.currentTime, TOUCH_S);
-    stage.recording.pause();
+    stage.originals.rest();
     this.silence = setTimeout(() => {
       void stage.ctx.suspend();
     }, TAIL_S * 1000);
@@ -158,11 +172,11 @@ export class Player {
   /** Have the piece sound from `at`, over whatever sounds now. */
   private perform(at: number, fadeS: number): void {
     const { stage } = this;
-    const loaded = this.loaded();
-    if (!stage || !loaded) return;
+    const music = this.loaded();
+    if (!stage || !music) return;
     const start = this.soon();
     this.clear(start, fadeS);
-    this.current = new Performance(stage.hall, loaded.piece.arrangement, start, at, fadeS);
+    this.current = new Ensemble(stage.hall, voices(music), start, at, fadeS);
     this.current.schedule(start + AHEAD_S);
     this.from = at;
     this.at.set(at);
@@ -176,36 +190,41 @@ export class Player {
 
   /** Fade out everything that sounds, from context time `at`. */
   private clear(at: number, fadeS: number): void {
+    this.last?.leave(at, fadeS);
     this.current?.leave(at, fadeS);
     this.encore?.leave(at, 0);
+    this.last = null;
     this.current = null;
     this.encore = null;
   }
 
   private tick(): void {
     const { stage, current } = this;
-    const loaded = this.loaded();
-    if (!stage || !current || !loaded) return;
+    const music = this.loaded();
+    if (!stage || !current || !music) return;
     const now = stage.ctx.currentTime;
-    const { arrangement } = loaded.piece;
-    const end = current.origin + arrangement.durationS;
+    const duration = durationOf(music);
+    const end = current.origin + duration;
 
+    this.last?.schedule(now + AHEAD_S);
+    if (this.last?.over) this.last = null;
     current.schedule(now + AHEAD_S);
     if (!this.loops()) {
       // Put on already, and not wanted after all.
       this.encore?.leave(now, 0);
       this.encore = null;
     } else if (!this.encore && now > end - AHEAD_S) {
-      this.encore = new Performance(stage.hall, arrangement, Math.max(end, now + LEAD_S), 0, 0);
+      this.encore = new Ensemble(stage.hall, voices(music), Math.max(end, now + LEAD_S), 0, 0);
     }
     this.encore?.schedule(now + AHEAD_S);
     if (now >= end) {
       if (this.encore) {
+        this.last = current;
         this.current = this.encore;
         this.from = -1;
         this.encore = null;
       } else {
-        this.at.set(arrangement.durationS);
+        this.at.set(duration);
         this.rest();
         return;
       }
@@ -214,51 +233,32 @@ export class Player {
     this.accompany();
   }
 
-  /**
-   * Keep the recording at the same moment as the piece while it can be heard. At
-   * another pace it is stretched, not transposed: browsers keep a voice's pitch.
-   */
+  /** Keep the recordings at the same moment as the music while they can be heard. */
   private accompany(): void {
     const { stage } = this;
-    const loaded = this.loaded();
-    if (!stage || !loaded) return;
-    const { recording } = stage;
-    if (this.voice() === 0 || !this.playing()) {
-      recording.pause();
-      return;
-    }
-    const url = this.api.audioUrl(loaded.recordingId);
-    if (!recording.src.endsWith(url)) recording.src = url;
-    const length = recording.duration;
-    // Unknown until its header has arrived; the next tick will know.
-    const pace = Number.isFinite(length) ? length / loaded.piece.arrangement.durationS : 1;
-    // Beyond this a browser refuses, and nobody would call it a voice.
-    recording.playbackRate = Math.min(4, Math.max(0.25, pace));
-    const at = this.now() * pace;
-    if (Math.abs(recording.currentTime - at) > SLIP_S) recording.currentTime = at;
-    if (recording.paused) {
-      // dev-lint: allow-ignored-error it plays on the next tick, or the music goes on without it
-      recording.play().catch(() => {});
-    }
+    const music = this.loaded();
+    if (!stage || !music) return;
+    if (this.voice() === 0 || !this.playing()) stage.originals.rest();
+    else stage.originals.follow(music, this.now());
   }
 
-  private balance(voice: number, voiceGain: number): void {
+  private balance(voice: number): void {
     const { stage } = this;
     if (!stage) return;
     const now = stage.ctx.currentTime;
     // As loud in the middle as at either end.
     const angle = (voice * Math.PI) / 2;
     stage.music.gain.setTargetAtTime(Math.cos(angle), now, 0.03);
-    stage.voice.gain.setTargetAtTime(Math.sin(angle) * voiceGain, now, 0.03);
+    stage.voice.gain.setTargetAtTime(Math.sin(angle), now, 0.03);
     this.accompany();
   }
 
   /** Everything between the pieces and the speaker, made at the first tap. */
   private open(): Promise<Stage> {
-    this.opening ??= openStage(this.api.roomUrl()).then(
+    this.opening ??= openStage(this.api.roomUrl(), (take) => this.api.audioUrl(take)).then(
       (stage) => {
         this.stage = stage;
-        this.balance(this.voice(), this.loaded()?.piece.voiceGain ?? 1);
+        this.balance(this.voice());
         return stage;
       },
       (err: unknown) => {
@@ -276,32 +276,24 @@ interface Stage {
   readonly hall: Hall;
   readonly music: GainNode;
   readonly voice: GainNode;
-  readonly recording: HTMLAudioElement;
+  readonly originals: Originals;
 }
 
-async function openStage(roomUrl: string): Promise<Stage> {
-  playThroughTheSilentSwitch();
+/** What each part of some music plays, and how loud. */
+function voices(music: readonly Playing[]): Voice[] {
+  return music.map(({ part, gain }) => ({ plays: part.plays, gain }));
+}
+
+async function openStage(roomUrl: string, audioUrl: (take: string) => string): Promise<Stage> {
+  useAudioFor("playback");
   const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "balanced" });
   const music = new GainNode(ctx);
   music.connect(ctx.destination);
   const voice = new GainNode(ctx, { gain: 0 });
   voice.connect(ctx.destination);
-  const recording = new Audio();
-  recording.preload = "auto";
-  recording.preservesPitch = true;
-  ctx.createMediaElementSource(recording).connect(voice);
 
   const response = await fetch(roomUrl);
   if (!response.ok) throw new Error(`the room answered ${response.status}`);
   const echoes = decodeStereo(await response.arrayBuffer());
-  return { ctx, hall: openHall(ctx, echoes, music), music, voice, recording };
-}
-
-/**
- * An iPhone mutes a page's sound with its ring switch unless the page says it is
- * there to play something.
- */
-function playThroughTheSilentSwitch(): void {
-  const session: unknown = Reflect.get(navigator, "audioSession");
-  if (typeof session === "object" && session !== null) Reflect.set(session, "type", "playback");
+  return { ctx, hall: openHall(ctx, echoes, music), music, voice, originals: new Originals(voice, audioUrl) };
 }

@@ -14,6 +14,7 @@ import { RecordingsApi } from "../../recordings-api";
 import { RecordingsStore } from "../../recordings-store";
 import { Feedback } from "../../shared/feedback";
 import { CANNOT_RECORD } from "../../shared/microphone";
+import { rightNow } from "../../shared/right-now";
 import { Wheel } from "../studio/wheel";
 import { RecordSheet } from "./record-sheet";
 import { TakeRow } from "./take-row";
@@ -79,7 +80,7 @@ export class Takes {
       .open<RecordSheet, never, Take>(RecordSheet, { disableClose: true })
       .afterDismissed()
       .subscribe((take) => {
-        if (take) this.add(take.wav, new Date().toLocaleString(undefined, WHEN));
+        if (take) this.add(take.wav, rightNow());
       });
   }
 
@@ -103,11 +104,3 @@ export class Takes {
     });
   }
 }
-
-/** What a take is called until somebody gives it a name: when it was, in a bar's width. */
-const WHEN: Intl.DateTimeFormatOptions = {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-};

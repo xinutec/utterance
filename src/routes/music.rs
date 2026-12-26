@@ -2,121 +2,25 @@
 //! would notice between two.
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, Uri};
+use axum::extract::{Path, Query, RawQuery, State};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use utterance_analysis::stats::median;
-use utterance_analysis::voiceprint::Voiceprint;
 use utterance_hearing::audio::Audio;
 use utterance_hearing::compare::{Verdict, compare, listen};
-use utterance_mapping::mapping::{self, Mapping, Material};
-use utterance_mapping::moods::MOODS;
-use utterance_mapping::params::{KNOBS, Knob, KnobQuery, Params, bind_scale};
-use utterance_mapping::score::Score;
-use utterance_mapping::voice::Voice;
-use utterance_realisation::arrange::{Arrangement, arrange};
+use utterance_mapping::mapping::{Mapping, Material};
+use utterance_mapping::moods::{MOODS, Mood, ROLES};
+use utterance_mapping::params::{KNOBS, Knob, Params, bind_scale};
 use utterance_realisation::perform::{RENDER_RATE, Stereo};
+use utterance_realisation::piece::{Loop, Piece};
 use utterance_realisation::{loudness, perform, room, wav};
 
 use super::{blocking, media};
 use crate::error::AppError;
+use crate::piece::Making;
+use crate::settings::Settings;
 use crate::state::AppState;
-
-/// Query string of the endpoints that need a speaker's musical world.
-#[derive(Clone, Debug, Deserialize)]
-pub struct VoiceParams {
-    /// Recording to derive the scale and timbre from. Absent lets
-    /// `crate::voice::calibrate` choose; present is how a listener disagrees.
-    #[serde(default)]
-    pub calibration: Option<String>,
-    /// Which mappings to hear, comma separated. `field` (the default) and
-    /// `tonnetz` make a texture, `notes` makes events; a texture and `notes`
-    /// can sound together.
-    #[serde(default)]
-    pub mapping: Option<String>,
-}
-
-/// Everything a render depends on besides the take.
-#[derive(Clone, Debug)]
-pub struct Settings {
-    mappings: Vec<Mapping>,
-    calibration: Option<String>,
-    knobs: Params,
-}
-
-impl Settings {
-    fn new(params: VoiceParams, knobs: &KnobQuery) -> Result<Self, AppError> {
-        let mappings = chosen_mappings(params.mapping.as_deref())?;
-        // Refused rather than one silently losing.
-        if let Some((one, other)) = mapping::rivals(&mappings) {
-            return Err(AppError::BadRequest(format!(
-                "{} and {} are two ways of making the same {} — ask for one",
-                one.name(),
-                other.name(),
-                one.makes().name()
-            )));
-        }
-        Ok(Self {
-            mappings,
-            calibration: params.calibration,
-            knobs: knobs.params(),
-        })
-    }
-
-    /// Every knob written out, moved or not: what somebody kept must go on sounding
-    /// the way it did when a default is set elsewhere.
-    pub fn in_full(&self) -> String {
-        let mappings: Vec<&str> = self.mappings.iter().map(|m| m.name()).collect();
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
-        query.append_pair("mapping", &mappings.join(","));
-        if let Some(id) = &self.calibration {
-            query.append_pair("calibration", id);
-        }
-        for knob in KNOBS {
-            query.append_pair(knob.name.name(), &self.knobs.get(knob.name).to_string());
-        }
-        query.finish()
-    }
-}
-
-/// Settings from a query string held as text: one of two to compare, or one to
-/// keep.
-pub fn settings(query: &str) -> Result<Settings, AppError> {
-    let said = |e: &dyn std::fmt::Display| AppError::BadRequest(format!("those settings: {e}"));
-    let uri: Uri = format!("/?{query}").parse().map_err(|e| said(&e))?;
-    let Query(params) = Query::<VoiceParams>::try_from_uri(&uri).map_err(|e| said(&e))?;
-    let Query(knobs) = Query::<KnobQuery>::try_from_uri(&uri).map_err(|e| said(&e))?;
-    Settings::new(params, &knobs)
-}
-
-/// The mappings a query asked for, defaulting to `field`. Blanks are dropped,
-/// so `field,` means `field`; an unknown name is refused rather than silently
-/// replaced by the default.
-fn chosen_mappings(asked: Option<&str>) -> Result<Vec<Mapping>, AppError> {
-    let asked: Vec<&str> = asked
-        .unwrap_or(Mapping::Field.name())
-        .split(',')
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .collect();
-
-    if asked.is_empty() {
-        return Err(AppError::BadRequest("no mapping asked for".into()));
-    }
-    asked
-        .into_iter()
-        .map(|name| {
-            Mapping::from_name(name).ok_or_else(|| {
-                let known: Vec<&str> = Mapping::ALL.iter().map(|m| m.name()).collect();
-                AppError::BadRequest(format!(
-                    "no mapping called {name} — try {}, or several at once",
-                    known.join(", ")
-                ))
-            })
-        })
-        .collect()
-}
 
 /// One mapping a render may ask for, with the label and blurb a UI offers it by.
 #[derive(Debug, Serialize)]
@@ -153,6 +57,18 @@ pub struct Controls {
     pub knobs: Vec<Knob>,
     pub mappings: Vec<MappingChoice>,
     pub moods: Vec<MoodChoice>,
+    /// What a part can be to the one it plays over.
+    pub roles: Vec<MoodChoice>,
+}
+
+impl From<&Mood> for MoodChoice {
+    fn from(mood: &Mood) -> Self {
+        Self {
+            name: mood.name.to_string(),
+            about: mood.about.to_string(),
+            settings: mood.settings(),
+        }
+    }
 }
 
 /// `GET /api/controls` — the knobs, their ranges and what each one does. The UI
@@ -160,7 +76,7 @@ pub struct Controls {
 pub async fn controls() -> Json<Controls> {
     Json(Controls {
         // Forwarded, not copied. The table is the wire shape.
-        knobs: utterance_mapping::params::KNOBS.to_vec(),
+        knobs: KNOBS.to_vec(),
         mappings: Mapping::ALL
             .iter()
             .map(|m| MappingChoice {
@@ -170,74 +86,61 @@ pub async fn controls() -> Json<Controls> {
                 about: m.about().to_string(),
             })
             .collect(),
-        moods: MOODS
-            .iter()
-            .map(|m| MoodChoice {
-                name: m.name.to_string(),
-                about: m.about.to_string(),
-                settings: m.settings(),
-            })
-            .collect(),
+        moods: MOODS.iter().map(MoodChoice::from).collect(),
+        roles: ROLES.iter().map(MoodChoice::from).collect(),
     })
-}
-
-/// The score some settings make of a take.
-fn build(app: &AppState, id: &str, settings: &Settings) -> Result<Score, AppError> {
-    let calibrated = app.voice(settings.calibration.as_deref())?;
-    compose(&calibrated.voice, &app.store.voiceprint(id)?, settings)
-}
-
-fn compose(voice: &Voice, take: &Voiceprint, settings: &Settings) -> Result<Score, AppError> {
-    // Refused before rendering: a mapping that cannot apply still produces a
-    // score, with no field, which sounds like consonants over silence.
-    if let Some(why) = settings.mappings.iter().find_map(|m| m.refusal(voice)) {
-        return Err(AppError::Unplayable(why));
-    }
-    Ok(mapping::score(
-        &settings.mappings,
-        take,
-        voice,
-        settings.knobs,
-    ))
 }
 
 /// Frames of a take in one point of its melody: 40 ms, which is two pixels as a page
 /// draws it.
 const MELODY_FRAMES: usize = 4;
 
-/// A take as music, and what a page shows beside it.
+/// One part of a piece, and what a page shows beside it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct Piece {
-    pub arrangement: Arrangement,
+pub struct Part {
+    /// Seconds until the whole piece begins again, and this with it.
+    pub duration_s: f32,
+    pub plays: Loop,
     /// The notes there are, in cents above the tonic, as these settings tune them.
     pub scale: Vec<f32>,
     pub tonic_hz: f32,
-    /// The melody the speaker sang or spoke, in hertz, spread evenly over the piece;
-    /// nothing where they had no pitch.
+    /// The melody the speaker sang or spoke, in hertz, spread evenly over once through
+    /// it; nothing where they had no pitch.
     pub melody: Vec<Option<f32>>,
-    /// Gain that plays the recording itself as loud as the piece.
+    /// How long once through it is, though the piece may end before it does.
+    pub round_s: f32,
+    /// Gain that plays the recording itself as loud as the part.
     pub voice_gain: f32,
 }
 
-/// `GET /api/recordings/{id}/piece` — this take as music, for the browser to
-/// perform. Made on demand, tens of milliseconds behind the hand that asked.
-pub async fn piece(
+/// `GET /api/recordings/{id}/part` — this take as music, for the browser to perform; or
+/// with a `part` in its settings that one, as it plays over this take. Made on demand,
+/// tens of milliseconds behind the hand that asked.
+pub async fn part(
     State(app): State<AppState>,
     Path(id): Path<String>,
-    Query(params): Query<VoiceParams>,
-    Query(knobs): Query<KnobQuery>,
-) -> Result<Json<Piece>, AppError> {
-    let settings = Settings::new(params, &knobs)?;
+    RawQuery(query): RawQuery,
+) -> Result<Json<Part>, AppError> {
+    let settings = Settings::read(&query.unwrap_or_default())?;
+    if settings.over.len() > 1 {
+        return Err(AppError::BadRequest("one part at a time".into()));
+    }
     blocking(move || {
         let calibrated = app.voice(settings.calibration.as_deref())?;
         let voice = &calibrated.voice;
-        let take = app.store.voiceprint(&id)?;
-        let Params { notes, bind, .. } = settings.knobs;
-        Ok(Json(Piece {
-            arrangement: arrange(&compose(voice, &take, &settings)?),
+        let making = Making::of(&id, &settings, voice, &app.store)?;
+        let (take, own, plays) = match settings.over.first() {
+            Some(joined) => (&joined.take, &joined.part, making.joined(joined)?),
+            None => (&id, &settings.first, making.first()),
+        };
+        let take = app.store.voiceprint(take)?;
+        let Params { notes, bind, .. } = own.knobs;
+        Ok(Json(Part {
+            duration_s: making.duration_s(),
+            plays,
             scale: bind_scale(&voice.tuning.scale(notes), bind)
                 .iter()
                 .map(|d| d.cents)
@@ -251,31 +154,32 @@ pub async fn piece(
                 // Whole hertz show as steps in a low voice drawn large.
                 .map(|hz| hz.map(|hz| (hz * 10.0).round() / 10.0))
                 .collect(),
+            round_s: take.source.duration_s / own.knobs.pace,
             voice_gain: loudness::gain_to_match(&take.rms_db),
         }))
     })
     .await
 }
 
-/// `GET /api/recordings/{id}/render` — the same piece as a file to keep.
+/// `GET /api/recordings/{id}/render` — the whole piece as a file to keep.
 pub async fn render(
     State(app): State<AppState>,
     Path(id): Path<String>,
-    Query(params): Query<VoiceParams>,
-    Query(knobs): Query<KnobQuery>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, AppError> {
-    let settings = Settings::new(params, &knobs)?;
+    let settings = Settings::read(&query.unwrap_or_default())?;
     let (label, piece) = blocking(move || -> Result<_, AppError> {
-        let label = app.store.meta(&id)?.label;
-        Ok((label, arrange(&build(&app, &id, &settings)?)))
+        Ok((app.store.meta(&id)?.label, whole(&app, &id, &settings)?))
     })
     .await?;
     // `take.wav` played back is `take`, not `take.wav.wav`.
     let name = label.strip_suffix(".wav").unwrap_or(&label);
-    let samples = perform::length(&piece);
+    // Until the room is quiet again.
+    let seconds = piece.ends_s() + room::LENGTH_S;
+    let samples = perform::length(seconds);
     Ok(media::download(
         media::made_as_sent(move |send| {
-            let sounds = perform::stretches(&piece).map(|sound| wav::samples(&sound));
+            let sounds = perform::stretches(&piece, seconds).map(|sound| wav::samples(&sound));
             // To the end, or until nobody is downloading it any more.
             std::iter::once(wav::header(samples))
                 .chain(sounds)
@@ -284,6 +188,12 @@ pub async fn render(
         wav::size(samples),
         &format!("{name} (utterance)"),
     ))
+}
+
+/// Everything these settings make of a take.
+fn whole(app: &AppState, id: &str, settings: &Settings) -> Result<Piece, AppError> {
+    let calibrated = app.voice(settings.calibration.as_deref())?;
+    Making::of(id, settings, &calibrated.voice, &app.store)?.whole()
 }
 
 /// `GET /api/room` — how the room answers a click, for the browser to ring its own
@@ -336,12 +246,12 @@ pub async fn difference(
     Path(id): Path<String>,
     Query(params): Query<DifferenceParams>,
 ) -> Result<Json<Noticed>, AppError> {
-    let (a, b) = (settings(&params.a)?, settings(&params.b)?);
+    let (a, b) = (Settings::read(&params.a)?, Settings::read(&params.b)?);
     blocking(move || {
         let heard = |settings: &Settings| -> Result<_, AppError> {
-            let piece = arrange(&build(&app, &id, settings)?);
+            let piece = whole(&app, &id, settings)?;
             let from = params.at.clamp(0.0, 1.0) * piece.duration_s - EXCERPT_S / 2.0;
-            let sound = perform::perform(&piece.excerpt(from, EXCERPT_S));
+            let sound = perform::perform(&piece.excerpt(from, EXCERPT_S), EXCERPT_S);
             Ok(listen(&Audio {
                 rate: RENDER_RATE,
                 channels: vec![sound.left, sound.right],
