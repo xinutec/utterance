@@ -179,6 +179,8 @@ for (const [held, size] of [
       const theatre = page.locator("app-theatre");
       await expect(theatre.getByText("/ 0:24")).toBeVisible();
       await expect.poll(() => theatre.boundingBox()).toEqual({ x: 0, y: 0, ...size });
+      // And no room kept for the scrollbar of the page behind, which this browser never shows.
+      await expect(page.locator("html")).toHaveCSS("overflow-y", "hidden");
       await expectCleanLayout(page, testInfo, { root: "app-theatre" });
       // Whatever lay over it would take the tap.
       await theatre.getByRole("slider", { name: "Place in the piece" }).click({ trial: true });

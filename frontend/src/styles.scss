@@ -27,6 +27,12 @@ html {
   );
 }
 
+// Behind a dialog the page keeps the room of its scrollbar, so as not to jump. A theatre
+// has the whole screen, and there is no page to be seen that could.
+html.cdk-global-scrollblock:has(.theatre) {
+  overflow-y: hidden;
+}
+
 // Under the content-box default, `width: 100%` plus side padding renders wider
 // than the viewport and the page scrolls sideways on a phone.
 *,
