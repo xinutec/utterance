@@ -60,6 +60,11 @@ pub fn transmission(hz: f32) -> f32 {
     }
 }
 
+/// The same for every bin of a spectrum.
+pub fn transmissions(bins: usize, bin_hz: f32) -> Vec<f32> {
+    (0..bins).map(|k| transmission(k as f32 * bin_hz)).collect()
+}
+
 /// The ear's own noise, as power.
 fn internal_noise(hz: f32) -> f32 {
     10f32.powf(0.1456 * (hz / 1000.0).powf(-0.8))

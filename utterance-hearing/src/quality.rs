@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::harmony;
+
 /// One quality of a sound, in the terms a listener would use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -15,6 +17,7 @@ pub enum Quality {
     Wobble,
     Breath,
     Motion,
+    Harmony,
     Pitch,
     Tuning,
     Notes,
@@ -22,7 +25,7 @@ pub enum Quality {
 
 impl Quality {
     /// Every quality, in the order to list them.
-    pub const ALL: [Quality; 12] = [
+    pub const ALL: [Quality; 13] = [
         Quality::Loudness,
         Quality::Brightness,
         Quality::Bass,
@@ -32,10 +35,16 @@ impl Quality {
         Quality::Wobble,
         Quality::Breath,
         Quality::Motion,
+        Quality::Harmony,
         Quality::Pitch,
         Quality::Tuning,
         Quality::Notes,
     ];
+
+    /// Whether it only exists between two sounds.
+    pub fn takes_two(self) -> bool {
+        matches!(self, Quality::Pitch | Quality::Tuning | Quality::Notes)
+    }
 
     /// What more of it is called, and less. The last two have no direction.
     pub fn words(self) -> (&'static str, &'static str) {
@@ -49,6 +58,7 @@ impl Quality {
             Quality::Wobble => ("more wavering", "steadier"),
             Quality::Breath => ("breathier", "clearer"),
             Quality::Motion => ("busier", "calmer"),
+            Quality::Harmony => ("more harmonious", "more discordant"),
             Quality::Pitch => ("higher", "lower"),
             Quality::Tuning => ("tuned differently", "tuned differently"),
             Quality::Notes => ("different notes", "different notes"),
@@ -65,6 +75,7 @@ impl Quality {
             Quality::Wobble => "vacil",
             Quality::Bass | Quality::Treble | Quality::Breath => "dB",
             Quality::Motion => "changes a second",
+            Quality::Harmony => "points",
             Quality::Pitch | Quality::Tuning => "cents",
             Quality::Notes => "%",
         }
@@ -77,8 +88,8 @@ impl Quality {
     /// and Fastl); sharpness 0.08 acum, roughness 0.04 asper and fluctuation
     /// 0.012 vacil at the least (You and Jeon 2008); noise against tone 3 dB
     /// (`McShefferty` and others 2015). Pitch and tuning are 10 cents, between a
-    /// trained ear and an untrained one. Bass, treble, fullness, motion and notes
-    /// are estimates: no published figure fits.
+    /// trained ear and an untrained one. Harmony is what it misses by itself. Bass,
+    /// treble, fullness, motion and notes are estimates: no published figure fits.
     pub fn step(self, amount: f32) -> f32 {
         match self {
             Quality::Loudness | Quality::Fullness => 1.0,
@@ -88,6 +99,7 @@ impl Quality {
             Quality::Wobble => (0.1 * amount).max(0.04),
             Quality::Breath => 3.0,
             Quality::Motion => (0.2 * amount).max(0.5),
+            Quality::Harmony => harmony::OFF,
             Quality::Pitch | Quality::Tuning | Quality::Notes => 10.0,
         }
     }

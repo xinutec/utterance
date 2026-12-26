@@ -10,6 +10,7 @@ published figures and to people.
 cargo run --release --bin hear -- before.wav after.wav
 cargo run --release --bin hear -- --take speech 'mapping=field' 'mapping=field&air=1'
 cargo run --release --bin hear -- --knobs      # what each knob does, by ear
+cargo run --release --bin hear -- --chords inconData/data-raw/bowl18/data
 ```
 
 ## What it says
@@ -18,8 +19,9 @@ cargo run --release --bin hear -- --knobs      # what each knob does, by ear
 - **The share of listeners who would notice**, and how much of the time there is
   something to notice.
 - **What changed, by name** — louder, brighter, more bass or treble, fuller,
-  rougher, more wavering, breathier, busier, higher, tuned differently, different
-  notes — each in **steps**: 1 is the smallest change a listener notices.
+  rougher, more wavering, breathier, busier, more harmonious or discordant, higher,
+  tuned differently, different notes — each in **steps**: 1 is the smallest change a
+  listener notices.
 
 It is given audio and nothing else. It does not know what the render was meant to
 be, so it can also find the synthesiser wrong.
@@ -38,13 +40,14 @@ be, so it can also find the synthesiser wrong.
 | --- | --- |
 | Would anyone notice | The ear and detection model of ITU-R BS.1387 (PEAQ), as Kabal's report sets it out. Two additions, in `detect.rs`: noise is not compared instant by instant, and small differences add up over time. |
 | Loudness, brightness | ISO 532-1 (Zwicker) and DIN 45692. |
-| Roughness | Daniel and Weber 1997, changed for music: beating also counts when it keeps its speed, not only when it pulses together across the ear. |
+| Roughness | Daniel and Weber 1997, changed for music: beating counts when it keeps its speed, not when it pulses together across the ear, which made a chord rougher for being in tune. |
 | Wobble | Fluctuation strength, strongest at four swells a second (Zwicker and Fastl). |
 | Breath, notes, pitch, tuning | Partials picked out by their shape in the spectrum and compared, a harmonic of a note that stayed counting as its colour; noise read off the gaps between them. |
+| Harmony | The points people give a chord, 1 to 4, from its partials: how plainly they point to one root (Harrison and Pearce 2018), and how much those close together disturb each other (Hutchinson and Knopoff 1978). |
 
 The size of a step is published for loudness, brightness, roughness, wobble and
-breath. For bass, treble, fullness, motion and notes it is an estimate, and
-`quality.rs` says so.
+breath. For harmony it is what the model misses by; for bass, treble, fullness, motion
+and notes it is an estimate, and `quality.rs` says so.
 
 ## What it was checked against
 
@@ -62,6 +65,20 @@ The share it says would notice is off by about 5 points from the share who did.
 Scored the way the dataset's authors score such tools, it comes out at 0.87, with
 the best published ones between 0.87 and 0.89.
 
+**People rating chords.** Bowling, Purves and Gill (2018) had 30 people rate all 298
+chords of two, three and four notes within an octave. `hear --chords` plays them to the
+model, given [the ratings](https://github.com/pmcharrison/inconData). Correlation with
+the ratings, among chords of as many notes:
+
+| | From the sound, here | From the notes, published |
+| --- | --- | --- |
+| One root | 0.70 | 0.72 |
+| Close partials | −0.77 | −0.77 |
+| Both: harmony | 0.79 | |
+
+Roughness says nothing about chords (−0.10): it is about beating fast enough to buzz,
+wherever it comes from.
+
 **Definitions.** One sone, one acum, one asper and one vacil are each defined by a
 sound, and `tests/anchors.rs` plays them. Loudness and brightness agree with an
 independent implementation (MoSQITo) within 3 % on seventeen sounds.
@@ -72,7 +89,12 @@ here (`tests/detect.rs`).
 
 ## Where not to believe it
 
-- **It does not say what is better.** It says what is different.
+- **It does not say what is better.** It says what is different. Even harmony is how
+  pleasant people find a chord by itself, not whether a piece is better for it.
+- **It does not know what is familiar.** People like a major chord more than its sound
+  explains.
+- **A chord that beats by itself hides small changes.** Its beating gets the allowance
+  meant for noise, so a note right beside another can pass as *same*.
 - **A dozen voices read as breathy.** They leave no gaps between their partials to
   read the noise from.
 - **Both sounds must share a timeline.** It compares each moment with the same

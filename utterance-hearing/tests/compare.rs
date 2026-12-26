@@ -105,6 +105,18 @@ fn a_whole_chord_moved_is_pitch_and_one_note_moved_is_notes() {
 }
 
 #[test]
+fn a_note_next_to_another_is_discordant() {
+    let d = between(
+        &plain(),
+        &at(
+            &chord(&[120.0, 150.0, 180.0, 240.0, 255.0, 300.0], 3.0),
+            65.0,
+        ),
+    );
+    assert!(d.sentence().contains("more discordant"), "{}", d.sentence());
+}
+
+#[test]
 fn a_brighter_chord_still_has_the_same_notes() {
     // Harmonics that were too weak to be heard are not notes that have arrived.
     let made = |falling: f32| {

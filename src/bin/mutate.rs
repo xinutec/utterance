@@ -177,6 +177,34 @@ const MUTANTS: &[Mutant] = &[
     },
     // ---- utterance-hearing ----
     Mutant {
+        file: "utterance-hearing/src/harmony.rs",
+        from: "root(partials)? + PER_CLASH * clash(partials)",
+        to: "root(partials)? + 0.0 * PER_CLASH * clash(partials)",
+        claim: "harmony: notes close together disturb each other",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-hearing/src/harmony.rs",
+        from: "turned.iter().zip(&sounding).map(|(t, s)| t * s).sum()",
+        to: "turned.iter().zip(&sounding).map(|(_, s)| s).sum()",
+        claim: "harmony: notes that share a root go together",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-hearing/src/beating.rs",
+        from: "((alike - NOISE_KEEPS) / (BEATS_KEEP - NOISE_KEEPS)).clamp(0.0, 1.0)",
+        to: "((alike - NOISE_KEEPS) / (BEATS_KEEP - NOISE_KEEPS)).clamp(1.0, 1.0)",
+        claim: "roughness: noise does not beat",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-hearing/src/tone.rs",
+        from: "[(4, 400.0), (2, 1000.0), (1, 5000.0)]",
+        to: "[(1, 400.0), (1, 1000.0), (1, 5000.0)]",
+        claim: "windows: low notes a semitone apart are two notes",
+        expect: Expect::Killed,
+    },
+    Mutant {
         file: "utterance-hearing/src/tone.rs",
         from: "HARMONICS.contains(&number) && cents(number * of, hz).abs() <= IN_TUNE_CENTS",
         to: "HARMONICS.contains(&number) && cents(number * of, hz).abs() < 0.0",

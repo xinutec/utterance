@@ -6,9 +6,10 @@
 //! cargo run --release --bin hear -- --take speech 'mapping=field' 'mapping=field&air=1'
 //! cargo run --release --bin hear -- --knobs              # what every knob does, by ear
 //! cargo run --release --bin hear -- --listeners ODAQ/ODAQ_listening_test
+//! cargo run --release --bin hear -- --chords inconData/data-raw/bowl18/data
 //! ```
 //!
-//! The last one checks the tool itself against people, and is to be run after any
+//! The last two check the tool itself against people, and are to be run after any
 //! change to `utterance-hearing` (`docs/hearing.md`).
 
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ use utterance::voice;
 use utterance_analysis::voiceprint::Voiceprint;
 use utterance_hearing::audio::Audio;
 use utterance_hearing::compare::{Difference, Heard, Verdict, compare, listen};
+use utterance_hearing::harmony;
 use utterance_mapping::mapping::Mapping;
 use utterance_mapping::params::{KNOBS, KnobName, KnobQuery, Params};
 use utterance_mapping::voice::Voice;
@@ -46,6 +48,10 @@ struct Cli {
     /// Score the tool against the listeners of ODAQ, given its listening test.
     #[arg(long)]
     listeners: Option<PathBuf>,
+    /// Score its sense of harmony against people who rated chords, given the tables of
+    /// Bowling, Purves and Gill (2018).
+    #[arg(long)]
+    chords: Option<PathBuf>,
 }
 
 fn read(path: &Path) -> anyhow::Result<Audio> {
@@ -281,10 +287,157 @@ fn listeners(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A chord as people rated it and as this tool hears it.
+struct Chord {
+    notes: usize,
+    rating: f32,
+    root: f32,
+    clash: f32,
+    harmony: f32,
+    roughness: f32,
+}
+
+impl Chord {
+    /// Played as something like the piano they heard.
+    fn play(rating: f32, notes: &[f32]) -> Self {
+        let harmonics = |hz: &f32| (1..=10).map(|k| (k as f32 * hz, 0.05 / k as f32)).collect();
+        let partials: Vec<(f32, f32)> = notes.iter().flat_map::<Vec<_>, _>(harmonics).collect();
+        let at = |t: f32| -> f32 {
+            let waves = partials.iter();
+            waves
+                .map(|(hz, a)| a * (std::f32::consts::TAU * (hz * t).fract()).sin())
+                .sum()
+        };
+        let rate = 44_100;
+        let heard = listen(&Audio {
+            rate,
+            channels: vec![(0..rate).map(|i| at(i as f32 / rate as f32)).collect()],
+        });
+        let middle = &heard.notes[heard.notes.len() / 2];
+        Self {
+            notes: notes.len(),
+            rating,
+            root: harmony::root(middle).unwrap_or_default(),
+            clash: harmony::clash(middle),
+            harmony: heard.moments[0].harmony.unwrap_or_default(),
+            roughness: heard.moments[0].roughness,
+        }
+    }
+}
+
+/// The ratings, each with the frequencies its chord was played at.
+fn rated(root: &Path) -> anyhow::Result<Vec<(f32, Vec<f32>)>> {
+    let mut rows = Vec::new();
+    for table in ["dyads.csv", "triads.csv", "tetrads.csv"] {
+        let text = std::fs::read_to_string(root.join(table)).context(table)?;
+        let mut lines = text.trim_start_matches('\u{feff}').lines();
+        let names: Vec<&str> = lines.next().context(table)?.split(',').collect();
+        for line in lines {
+            let row: Vec<&str> = line.split(',').collect();
+            let of = |wanted: fn(&str) -> bool| -> Result<Vec<f32>, _> {
+                let cells = names.iter().zip(&row).filter(|(name, _)| wanted(name));
+                cells.map(|(_, value)| value.trim().parse()).collect()
+            };
+            let rating = *of(|name| name == "rating_mean")?.first().context(table)?;
+            rows.push((rating, of(|name| name.starts_with("f_"))?));
+        }
+    }
+    Ok(rows)
+}
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// How far its sense of harmony goes along with 30 people who rated every chord of two,
+/// three and four notes within an octave.
+fn chords(root: &Path) -> anyhow::Result<()> {
+    let rows = rated(root)?;
+    let share = rows
+        .len()
+        .div_ceil(std::thread::available_parallelism()?.get());
+    let play = |rows: &[(f32, Vec<f32>)]| -> Vec<Chord> {
+        rows.iter()
+            .map(|(rating, notes)| Chord::play(*rating, notes))
+            .collect()
+    };
+    let chords: Vec<Chord> = std::thread::scope(|scope| {
+        let parts: Vec<_> = rows
+            .chunks(share)
+            .map(|part| scope.spawn(move || play(part)))
+            .collect();
+        parts
+            .into_iter()
+            .filter_map(|part| part.join().ok())
+            .flatten()
+            .collect()
+    });
+
+    // Against the mean of the chords with as many notes: those were rated in a session
+    // of their own.
+    let apart = |value: fn(&Chord) -> f32| -> Vec<f32> {
+        let mean = |notes: usize| {
+            let alike: Vec<f32> = chords
+                .iter()
+                .filter(|c| c.notes == notes)
+                .map(value)
+                .collect();
+            alike.iter().sum::<f32>() / alike.len() as f32
+        };
+        let means = [2, 3, 4].map(mean);
+        chords
+            .iter()
+            .map(|c| value(c) - means[c.notes - 2])
+            .collect()
+    };
+    println!(
+        "{} chords, rated 1 to 4. How far each goes along with the ratings:",
+        chords.len()
+    );
+    let rating = apart(|c| c.rating);
+    for (name, value) in [
+        ("one root", apart(|c| c.root)),
+        ("clash", apart(|c| c.clash)),
+        ("harmony", apart(|c| c.harmony)),
+        ("roughness", apart(|c| c.roughness)),
+    ] {
+        let both = (dot(&value, &value) * dot(&rating, &rating)).sqrt();
+        println!("  {name:<10} {:+.2}", dot(&value, &rating) / both);
+    }
+
+    let count = chords.len() as f32;
+    let off = chords
+        .iter()
+        .map(|c| (c.harmony - c.rating).powi(2))
+        .sum::<f32>()
+        / count;
+    println!("Harmony is {:.2} points off for one chord.", off.sqrt());
+
+    // The best line through the first two, for `harmony.rs`.
+    let mean = |value: fn(&Chord) -> f32| chords.iter().map(value).sum::<f32>() / count;
+    let around = |value: fn(&Chord) -> f32| -> Vec<f32> {
+        chords.iter().map(|c| value(c) - mean(value)).collect()
+    };
+    let [r, c, y] = [
+        around(|c| c.root),
+        around(|c| c.clash),
+        around(|c| c.rating),
+    ];
+    let det = dot(&r, &r) * dot(&c, &c) - dot(&r, &c).powi(2);
+    let per_bit = (dot(&r, &y) * dot(&c, &c) - dot(&c, &y) * dot(&r, &c)) / det;
+    let per_clash = (dot(&c, &y) * dot(&r, &r) - dot(&r, &y) * dot(&r, &c)) / det;
+    let points = mean(|c| c.rating) - per_bit * mean(|c| c.root) - per_clash * mean(|c| c.clash);
+    println!("Best line: {points:.2} {per_bit:+.2} a bit {per_clash:+.2} a clash.");
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     if let Some(root) = &cli.listeners {
         return listeners(root);
+    }
+    if let Some(root) = &cli.chords {
+        return chords(root);
     }
     if cli.knobs {
         return knobs(&Player::open(cli.take.as_deref().unwrap_or(TAKE))?);

@@ -8,6 +8,17 @@
 
 use rustfft::num_complex::Complex32;
 
+use crate::ear;
+use crate::spectrum::{Shape, Stft};
+
+/// How much longer a window partials are read in than the one asked for, and up to
+/// which frequency: the lower two of them lie, the fewer hertz are between them, and the
+/// longer it takes to tell them apart. For a sound that glides, no longer than needed.
+const WINDOWS: [(usize, f32); 3] = [(4, 400.0), (2, 1000.0), (1, 5000.0)];
+
+/// What the ear has to pass on of a bin for it to be heard at all.
+const AUDIBLE: f32 = 1.0;
+
 /// Bins either side of a peak that hold a Blackman-windowed partial.
 const REACH: usize = 2;
 
@@ -49,67 +60,82 @@ pub struct Partial {
     pub weight: f32,
 }
 
-/// One window's tones, and how much noise is around them.
-#[derive(Clone, Debug, Default)]
-pub struct Tones {
-    /// Ascending by frequency, up to `NOTES_BELOW_HZ`.
-    pub partials: Vec<Partial>,
-    /// Noise against tone, in dB: 0 is as much breath as note.
-    pub breath_db: f32,
+/// Least and most a breath figure says. Below the least the tones mask it.
+const BREATH_DB: std::ops::RangeInclusive<f32> = -30.0..=20.0;
+
+/// Noise against tone, in dB, from what the ear passes on of a spectrum: 0 is as much
+/// breath as note.
+pub fn breath_db(power: &[f32]) -> f32 {
+    if power.iter().all(|p| *p <= AUDIBLE) {
+        return *BREATH_DB.start();
+    }
+    let total: f32 = power.iter().sum();
+    let noise = noise(power).min(total);
+    let ratio = noise / (total - noise).max(total * 1e-6);
+    (10.0 * ratio.max(1e-9).log10()).clamp(*BREATH_DB.start(), *BREATH_DB.end())
 }
 
-/// Least and most a breath figure says. Below the least the tones mask it.
-pub const BREATH_DB: std::ops::RangeInclusive<f32> = -30.0..=20.0;
-
-/// Pick the tones out of a Blackman-windowed spectrum. `heard` is how strongly
-/// the ear passes each bin.
-pub fn tones(spectrum: &[Complex32], bin_hz: f32, heard: &[f32]) -> Tones {
-    let power: Vec<f32> = spectrum
-        .iter()
-        .zip(heard)
-        .map(|(x, h)| x.norm_sqr() * h)
-        .collect();
-    let strongest = power.iter().copied().fold(0.0f32, f32::max);
-    if strongest <= 1.0 {
-        // Below the threshold of hearing everywhere.
-        return Tones {
-            partials: Vec::new(),
-            breath_db: *BREATH_DB.start(),
-        };
-    }
-
-    let mut partials = Vec::new();
-    let top = ((NOTES_BELOW_HZ / bin_hz) as usize).min(power.len().saturating_sub(REACH + 2));
-    for k in REACH + 1..top {
-        let p = power[k];
-        let peak = p > power[k - 1] && p >= power[k + 1];
-        if !peak || p < strongest * WEAKEST {
-            continue;
-        }
-        if power[k - REACH - 1].max(power[k + REACH + 1]) > p * FALL {
-            continue;
-        }
-        // The top of a parabola through the peak, in log power.
-        let [a, b, c] = [power[k - 1], p, power[k + 1]].map(|v| v.max(1e-20).ln());
-        let bend = a - 2.0 * b + c;
-        let past = if bend.abs() > f32::EPSILON {
-            0.5 * (a - c) / bend
-        } else {
-            0.0
-        };
-        partials.push(Partial {
-            hz: (k as f32 + past) * bin_hz,
-            weight: p.sqrt(),
+/// The partials of a sound, ascending by frequency, once for every window of `size`
+/// samples `hop` apart.
+pub fn partials(samples: &[f32], rate: u32, size: usize, hop: usize) -> Vec<Vec<Partial>> {
+    let count = Stft::new(size, hop, Shape::Blackman).count(samples.len());
+    let mut found = vec![Vec::new(); count];
+    let mut from_hz = 0.0;
+    for (longer, up_to_hz) in WINDOWS {
+        let stft = Stft::new(size * longer, hop, Shape::Blackman);
+        let bin_hz = rate as f32 / stft.size as f32;
+        let heard = ear::transmissions(stft.bins(), bin_hz);
+        // As much silence before the sound puts the same moment in the middle.
+        let mut around = vec![0.0; (stft.size - size) / 2];
+        around.extend_from_slice(samples);
+        around.resize(size * longer + hop * count.saturating_sub(1), 0.0);
+        stft.each(&around, |n, spectrum| {
+            if let Some(found) = found.get_mut(n) {
+                let power = passed(spectrum, &heard);
+                found.extend(peaks(&power, bin_hz, from_hz..up_to_hz));
+            }
         });
+        from_hz = up_to_hz;
     }
+    found
+}
 
-    let total: f32 = power.iter().sum();
-    let noise = noise(&power).min(total);
-    let ratio = noise / (total - noise).max(total * 1e-6);
-    Tones {
-        partials,
-        breath_db: (10.0 * ratio.max(1e-9).log10()).clamp(*BREATH_DB.start(), *BREATH_DB.end()),
+/// What the ear passes on of a spectrum, given how much it passes of each bin.
+pub fn passed(spectrum: &[Complex32], heard: &[f32]) -> Vec<f32> {
+    let bins = spectrum.iter().zip(heard);
+    bins.map(|(x, h)| x.norm_sqr() * h).collect()
+}
+
+/// The partials between two frequencies.
+fn peaks(power: &[f32], bin_hz: f32, within: std::ops::Range<f32>) -> Vec<Partial> {
+    let strongest = power.iter().copied().fold(0.0f32, f32::max);
+    if strongest <= AUDIBLE {
+        return Vec::new();
     }
+    let last = power.len().saturating_sub(REACH + 2);
+    (REACH + 1..last)
+        .filter_map(|k| {
+            let p = power[k];
+            let peak = p > power[k - 1] && p >= power[k + 1];
+            let narrow = power[k - REACH - 1].max(power[k + REACH + 1]) <= p * FALL;
+            if !peak || !narrow || p < strongest * WEAKEST {
+                return None;
+            }
+            // The top of a parabola through the peak, in log power.
+            let [a, b, c] = [power[k - 1], p, power[k + 1]].map(|v| v.max(1e-20).ln());
+            let bend = a - 2.0 * b + c;
+            let past = if bend.abs() > f32::EPSILON {
+                0.5 * (a - c) / bend
+            } else {
+                0.0
+            };
+            let hz = (k as f32 + past) * bin_hz;
+            within.contains(&hz).then_some(Partial {
+                hz,
+                weight: p.sqrt(),
+            })
+        })
+        .collect()
 }
 
 /// Where the quietest eighth of a noise's bins end, against its mean. Measured, on
@@ -146,6 +172,7 @@ pub struct Moved {
 
 /// Compare the notes of two moments.
 pub fn moved(a: &[Partial], b: &[Partial]) -> Moved {
+    let [a, b] = [a, b].map(|v| &v[..v.partition_point(|p| p.hz < NOTES_BELOW_HZ)]);
     if a.is_empty() && b.is_empty() {
         return Moved::default();
     }

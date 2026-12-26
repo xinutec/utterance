@@ -6,8 +6,9 @@
 //! figures to check them against, because nobody is at hand to listen.
 //!
 //! - [`detect`] — could a listener tell two sounds apart at all, and when?
-//! - [`loudness`], [`beating`], [`tone`] — what a sound is like: how loud, bright
-//!   and full, how rough or wavering, how breathy, which notes.
+//! - [`loudness`], [`beating`], [`tone`], [`harmony`] — what a sound is like: how
+//!   loud, bright and full, how rough or wavering, how breathy, which notes, and
+//!   whether they belong together.
 //! - [`compare`] — both together: *slightly different: breathier, brighter*, with
 //!   every change in steps of what a listener just notices.
 //!
@@ -32,6 +33,7 @@ pub mod beating;
 pub mod compare;
 pub mod detect;
 pub mod ear;
+pub mod harmony;
 pub mod loudness;
 pub mod quality;
 pub mod spectrum;

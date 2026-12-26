@@ -6,10 +6,11 @@ use crate::audio::Audio;
 use crate::beating::{self, Roughness};
 use crate::detect;
 use crate::ear::{self, BANDS, Ear, Excitation};
+use crate::harmony::harmony;
 use crate::loudness::{self, Thirds};
 use crate::quality::Quality;
 use crate::spectrum::{Shape, Stft, db};
-use crate::tone::{self, Tones};
+use crate::tone::{self, Partial};
 
 /// Long window, for what needs partials told apart: 186 ms at 44.1 kHz.
 const LONG: usize = 8192;
@@ -38,11 +39,13 @@ pub struct Moment {
     pub wobble: f32,
     pub breath: f32,
     pub motion: f32,
+    /// `None` where there is more noise than anything with a pitch.
+    pub harmony: Option<f32>,
 }
 
 impl Moment {
-    /// This much of a quality a sound has by itself; `None` for the ones that
-    /// only exist between two.
+    /// This much of a quality a sound has by itself; `None` for the ones that only
+    /// exist between two, and for harmony where there is none.
     pub fn of(&self, quality: Quality) -> Option<f32> {
         match quality {
             Quality::Loudness => Some(self.loudness),
@@ -54,6 +57,7 @@ impl Moment {
             Quality::Wobble => Some(self.wobble),
             Quality::Breath => Some(self.breath),
             Quality::Motion => Some(self.motion),
+            Quality::Harmony => self.harmony,
             Quality::Pitch | Quality::Tuning | Quality::Notes => None,
         }
     }
@@ -63,10 +67,10 @@ impl Moment {
 pub struct Heard {
     /// Its qualities, [`MOMENT_S`] apart.
     pub moments: Vec<Moment>,
+    /// Its partials, ascending by frequency, [`Heard::note_step_s`] apart.
+    pub notes: Vec<Vec<Partial>>,
+    pub note_step_s: f32,
     ears: Vec<Excitation>,
-    /// Per long window.
-    tones: Vec<Tones>,
-    tone_step_s: f32,
 }
 
 /// Listen to a sound.
@@ -88,35 +92,36 @@ pub fn listen(audio: &Audio) -> Heard {
     let stft = Stft::new(LONG, LONG_HOP, Shape::Blackman);
     let thirds = Thirds::new(rate, LONG);
     let bin_hz = rate as f32 / LONG as f32;
-    let heard: Vec<f32> = (0..stft.bins())
-        .map(|k| ear::transmission(k as f32 * bin_hz))
-        .collect();
+    let heard = ear::transmissions(stft.bins(), bin_hz);
     let mut roughness = Roughness::new(rate, LONG);
-    let (mut patterns, mut rough, mut tones) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut patterns, mut rough, mut breath) = (Vec::new(), Vec::new(), Vec::new());
     stft.each(&middle, |_, spectrum| {
         patterns.push(loudness::pattern(
             &thirds.levels(|k| spectrum[k].norm_sqr()),
         ));
         rough.push(roughness.asper(spectrum));
-        tones.push(tone::tones(spectrum, bin_hz, &heard));
+        breath.push(tone::breath_db(&tone::passed(spectrum, &heard)));
     });
 
-    let tone_step_s = LONG_HOP as f32 / rate as f32;
+    let notes = tone::partials(&middle, rate, LONG, LONG_HOP);
+    let harmony: Vec<Option<f32>> = notes
+        .iter()
+        .zip(&breath)
+        .map(|(notes, breath)| harmony(notes).filter(|_| *breath < 0.0))
+        .collect();
+    let note_step_s = LONG_HOP as f32 / rate as f32;
     let wobble = ears
         .first()
         .map_or_else(Vec::new, |e| beating::wobble(e, MOMENT_S));
-    let changing: Vec<f32> = (0..tones.len())
-        .map(|n| {
-            let before = &tones[n.saturating_sub(1)];
-            tone::moved(&before.partials, &tones[n].partials).changed / tone_step_s
-        })
+    let changing: Vec<f32> = (0..notes.len())
+        .map(|n| tone::moved(&notes[n.saturating_sub(1)], &notes[n]).changed / note_step_s)
         .collect();
 
     let count = (audio.duration_s() / MOMENT_S).ceil() as usize;
     let moments = (0..count)
         .map(|m| {
-            let from = (m as f32 * MOMENT_S / tone_step_s) as usize;
-            let to = (((m + 1) as f32 * MOMENT_S / tone_step_s) as usize)
+            let from = (m as f32 * MOMENT_S / note_step_s) as usize;
+            let to = (((m + 1) as f32 * MOMENT_S / note_step_s) as usize)
                 .max(from + 1)
                 .min(patterns.len());
             if from >= to {
@@ -125,11 +130,13 @@ pub fn listen(audio: &Audio) -> Heard {
             let sones: Vec<f32> = patterns[from..to].iter().map(loudness::sones).collect();
             let whole: f32 = sones.iter().sum();
             // Louder instants shape the impression of a moment more.
+            let weighted = |value: &dyn Fn(usize) -> Option<f32>| -> Option<f32> {
+                let had = (from..to).filter_map(|i| Some((value(i)?, sones[i - from])));
+                let (sum, all) = had.fold((0.0, 0.0), |(s, a), (v, w)| (s + v * w, a + w));
+                (all > 0.0).then(|| sum / all)
+            };
             let mean = |value: &dyn Fn(usize) -> f32| -> f32 {
-                if whole <= 0.0 {
-                    return 0.0;
-                }
-                (from..to).map(|i| value(i) * sones[i - from]).sum::<f32>() / whole
+                weighted(&|i| Some(value(i))).unwrap_or(0.0)
             };
             Moment {
                 loudness: loudness::phons(whole / sones.len() as f32),
@@ -139,17 +146,18 @@ pub fn listen(audio: &Audio) -> Heard {
                 fullness: mean(&|i| loudness::breadth(&patterns[i])),
                 roughness: mean(&|i| rough[i]),
                 wobble: wobble.get(m).copied().unwrap_or(0.0),
-                breath: mean(&|i| tones[i].breath_db),
+                breath: mean(&|i| breath[i]),
                 motion: changing[from..to].iter().sum::<f32>() / (to - from) as f32,
+                harmony: weighted(&|i| harmony[i]),
             }
         })
         .collect();
 
     Heard {
         moments,
+        notes,
+        note_step_s,
         ears,
-        tones,
-        tone_step_s,
     }
 }
 
@@ -302,9 +310,11 @@ fn change(quality: Quality, a: &Heard, b: &Heard) -> Option<Change> {
             if loud < PRESENT_PHON {
                 return None;
             }
-            let (apart, had) = match (x.of(quality), y.of(quality)) {
-                (Some(x), Some(y)) => (y - x, x.min(y)),
-                _ => (between(quality, a, b, m)?, 0.0),
+            let (apart, had) = if quality.takes_two() {
+                (between(quality, a, b, m)?, 0.0)
+            } else {
+                let (x, y) = (x.of(quality)?, y.of(quality)?);
+                (y - x, x.min(y))
             };
             Some((m, loud, apart, apart / quality.step(had)))
         })
@@ -330,12 +340,12 @@ fn change(quality: Quality, a: &Heard, b: &Heard) -> Option<Change> {
 
 /// The qualities that only exist between two sounds, over one moment.
 fn between(quality: Quality, a: &Heard, b: &Heard, moment: usize) -> Option<f32> {
-    let from = (moment as f32 * MOMENT_S / a.tone_step_s) as usize;
-    let to = (((moment + 1) as f32 * MOMENT_S / a.tone_step_s) as usize).max(from + 1);
+    let from = (moment as f32 * MOMENT_S / a.note_step_s) as usize;
+    let to = (((moment + 1) as f32 * MOMENT_S / a.note_step_s) as usize).max(from + 1);
     let moves: Vec<tone::Moved> = (from..to)
-        .filter_map(|n| Some((a.tones.get(n)?, b.tones.get(n)?)))
-        .filter(|(x, y)| !x.partials.is_empty() || !y.partials.is_empty())
-        .map(|(x, y)| tone::moved(&x.partials, &y.partials))
+        .filter_map(|n| Some((a.notes.get(n)?, b.notes.get(n)?)))
+        .filter(|(x, y)| !x.is_empty() || !y.is_empty())
+        .map(|(x, y)| tone::moved(x, y))
         .collect();
     if moves.is_empty() {
         return None;

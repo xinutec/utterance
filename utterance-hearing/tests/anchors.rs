@@ -128,6 +128,71 @@ fn a_semitone_is_the_roughest_way_to_combine_two_notes() {
     }
 }
 
+/// Three or fewer notes, in semitones above 250 Hz.
+fn notes(semitones: &[f32]) -> Vec<f32> {
+    let notes: Vec<f32> = semitones.iter().map(|s| cents(250.0, 100.0 * s)).collect();
+    chord(&notes, 2.0)
+}
+
+#[test]
+fn a_cluster_is_rougher_than_a_chord_in_tune() {
+    let rough = |semitones: &[f32]| typical(&at(&notes(semitones), 65.0), |m| m.roughness);
+    let (major, cluster) = (rough(&[0.0, 3.863, 7.02]), rough(&[0.0, 1.0, 2.0]));
+    assert!(
+        cluster > major,
+        "a cluster {cluster:.2}, a chord {major:.2}"
+    );
+}
+
+fn harmony(m: &utterance_hearing::compare::Moment) -> f32 {
+    m.harmony.expect("something with a pitch")
+}
+
+#[test]
+fn notes_go_together_in_the_order_people_say() {
+    // Rated 3.9, 3.5, 2.4, 1.3 and 1.1 by them (Bowling, Purves and Gill 2018).
+    let points = [
+        &[0.0, 12.0][..],
+        &[0.0, 7.0],
+        &[0.0, 3.0, 6.0],
+        &[0.0, 1.0],
+        &[0.0, 1.0, 2.0],
+    ]
+    .map(|semitones| typical(&at(&notes(semitones), 65.0), harmony));
+    assert!(
+        points.windows(2).all(|p| p[0] > p[1] + 0.2),
+        "an octave, a fifth, a diminished chord, a semitone, a cluster: {points:.2?}"
+    );
+    near("an octave", points[0], 3.9, 0.5);
+    near("a cluster", points[4], 1.1, 0.5);
+}
+
+#[test]
+fn neither_level_nor_breath_changes_how_notes_go_together() {
+    let major = notes(&[0.0, 4.0, 7.0]);
+    let usual = typical(&at(&major, 65.0), harmony);
+    near(
+        "15 dB softer",
+        typical(&at(&major, 50.0), harmony),
+        usual,
+        0.1,
+    );
+    let (tones, hiss) = (at(&major, 65.0), at(&noise(5, 2.0), 55.0));
+    let both = common::mix(&[tones.channels[0].clone(), hiss.channels[0].clone()]);
+    near(
+        "breath over it",
+        typical(&mono(both, common::RATE), harmony),
+        usual,
+        0.1,
+    );
+}
+
+#[test]
+fn noise_has_no_harmony() {
+    let heard = listen(&at(&noise(3, 2.0), 60.0));
+    assert!(heard.moments.iter().all(|m| m.harmony.is_none()));
+}
+
 #[test]
 fn a_chord_fills_more_of_the_ear_than_a_tone() {
     let width = |x: &[f32]| typical(&at(x, 65.0), |m| m.fullness);

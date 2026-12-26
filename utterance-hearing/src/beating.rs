@@ -8,11 +8,11 @@
 //!
 //! Roughness is Daniel and Weber's model (*Psychoacoustical roughness*, Acustica
 //! 83, 1997) with one change, for music: they count only beating that pulses
-//! together along the cochlea, which tells a motor from noise but silences a
-//! chord, whose partials beat each at their own speed. Here beating also counts
-//! when it keeps its speed from one moment to the next. Wobble — fluctuation
-//! strength — is the same idea with the ear's preference for changes about four
-//! times a second (Zwicker and Fastl).
+//! together along the cochlea, which tells a motor from noise but makes a chord
+//! rougher for being in tune. Here beating counts when it keeps its speed from one
+//! moment to the next, which noise does not. Wobble — fluctuation strength — is
+//! the same idea with the ear's preference for changes about four times a second
+//! (Zwicker and Fastl).
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
@@ -278,23 +278,13 @@ impl Roughness {
             .enumerate()
             .filter_map(|(i, beats)| {
                 let beats = beats.as_ref()?;
-                let beside = |j: Option<usize>| {
-                    j.map_or(1.0, |j| match channels.get(j) {
-                        Some(Some(other)) => correlation(&beats.spectrum, &other.spectrum),
-                        Some(None) => 0.0,
-                        None => 1.0,
-                    })
-                };
-                let together = beside(i.checked_sub(2)) * beside(Some(i + 2));
-                let steady = match self.before.get(i) {
-                    Some(Some(before)) => same_speeds(&before.peaks, &beats.peaks),
-                    _ => 0.0,
-                };
+                let before = self.before.get(i)?.as_ref()?;
+                let steady = steadiness(same_speeds(&before.peaks, &beats.peaks));
                 let z = (i + 1) as f32 * 0.5;
                 let (at, past) = (z.floor() as usize, z.fract());
                 let next = SHARE[(at + 1).min(SHARE.len() - 1)];
                 let share = SHARE[at] + (next - SHARE[at]) * past;
-                Some(share * (beats.depth * together.max(steady)).powi(2))
+                Some(share * (beats.depth * steady).powi(2))
             })
             .sum();
         self.before = channels;
@@ -408,6 +398,15 @@ fn same_speeds(a: &[f32], b: &[f32]) -> f32 {
     } else {
         0.0
     }
+}
+
+/// How alike the speeds in two windows are in noise, at most, and in beating, at least.
+const NOISE_KEEPS: f32 = 0.2;
+const BEATS_KEEP: f32 = 0.4;
+
+/// How surely this is beating and not noise, 0..1, by how alike its speeds stay.
+fn steadiness(alike: f32) -> f32 {
+    ((alike - NOISE_KEEPS) / (BEATS_KEEP - NOISE_KEEPS)).clamp(0.0, 1.0)
 }
 
 /// Seconds a wobble is judged over: two or more turns of the slowest that counts.
