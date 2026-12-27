@@ -4,7 +4,7 @@
  */
 
 import { TestBed } from "@angular/core/testing";
-import { Observable, of, throwError } from "rxjs";
+import { Observable, Subject, of, throwError } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RecordingDetail, RecordingMeta, Role, SpeakerCorner, SpeakerCorners } from "./models";
@@ -53,7 +53,7 @@ function corner(step: SpeakerCorner["step"]): SpeakerCorner {
 function defaults() {
   return {
     list: vi.fn(() => of([meta("a"), meta("b")])),
-    get: vi.fn((id: string) => of(detail(meta(id)))),
+    get: vi.fn((id: string): Observable<RecordingDetail> => of(detail(meta(id)))),
     speakerCorners: vi.fn((): Observable<SpeakerCorners> => of({ corners: [corner("vowel-ah")] })),
     upload: vi.fn(() => of(meta("new"))),
     amend: vi.fn(() => of(meta("a", "calibration"))),
@@ -107,6 +107,23 @@ describe("opening a take", () => {
     const store = storeWith(api());
     store.refresh();
     expect(store.selected()).toBeNull();
+  });
+
+  it("keeps the take asked for last when the one before it answers later", () => {
+    const asked = new Map<string, Subject<RecordingDetail>>();
+    const stub = api();
+    stub.get.mockImplementation((id: string) => {
+      const answer = new Subject<RecordingDetail>();
+      asked.set(id, answer);
+      return answer;
+    });
+    const store = storeWith(stub);
+    store.open("a");
+    store.open("b");
+    asked.get("b")?.next(detail(meta("b")));
+    asked.get("a")?.next(detail(meta("a")));
+    expect(store.selected()?.meta.id).toBe("b");
+    expect(store.busy()).toBe(false);
   });
 
   it("opens the take it is asked for, by id", () => {

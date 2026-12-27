@@ -58,17 +58,22 @@ export class RecordingsStore {
     });
   }
 
+  /** Counts the takes asked for: an answer about any but the last is dropped. */
+  private opening = 0;
+
   /** Load a take's voiceprint, for its screen and for the calibration check. */
   open(id: string): void {
+    const mine = ++this.opening;
     this.busy.set(true);
     this.error.set(null);
     this.api.get(id).subscribe({
       next: (detail) => {
+        if (mine !== this.opening) return;
         this.selected.set(detail);
         this.busy.set(false);
       },
       error: (err: unknown) => {
-        this.fail(err);
+        if (mine === this.opening) this.fail(err);
       },
     });
   }
