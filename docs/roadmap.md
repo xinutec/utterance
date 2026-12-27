@@ -353,7 +353,9 @@ daily work.
   there are two listeners in two places: passed on as instructions, they hear two
   slightly different things and disagree about a result neither heard. So what is
   playing is always in the address, and a copied link carries what it was compared
-  with as `before`, a whole settings query inside the outer one. A URL is input from
+  with as `before`, a whole settings query inside the outer one. How much of the
+  recording is mixed in is there too, as `blend`: beside the settings and not one of
+  them, because it changes what is heard and not the piece. A URL is input from
   outside, so an unpublished knob is dropped and an out-of-range value clamped.
 
 - **One stream drives one parameter.** What a listener hears as variety is how

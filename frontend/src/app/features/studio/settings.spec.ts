@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Knob, KnobName, MappingChoice } from "../../models";
 import {
+  type Address,
   INITIAL_SETTINGS,
   type Joined,
   MOST_PARTS,
@@ -12,11 +13,13 @@ import {
   mostRounds,
   onlyPart,
   parseSettings,
+  readAddress,
   settingsQuery,
   surprise,
   withKnob,
   withMappings,
   withPart,
+  writeAddress,
 } from "./settings";
 
 const knob = (name: KnobName, value: number, rest: Partial<Knob> = {}): Knob => ({
@@ -192,6 +195,26 @@ describe("parseSettings", () => {
     expect(parseSettings("mapping=compose", KNOBS, MAPPINGS).mapping).toEqual(
       INITIAL_SETTINGS.mapping,
     );
+  });
+});
+
+describe("the address", () => {
+  const settings = "mapping=tonnetz&bind=0";
+
+  it("reads back what was written, each thing beside the settings and none of them one", () => {
+    const address: Address = { settings, blend: 0.4, before: "mapping=field&drift=1" };
+    const written = writeAddress(address);
+    expect(written).toBe("mapping=tonnetz&bind=0&blend=0.4&before=mapping%3Dfield%26drift%3D1");
+    expect(readAddress(written)).toEqual(address);
+  });
+
+  it("is the settings and nothing more, for the music alone", () => {
+    expect(writeAddress({ settings, blend: 0, before: null })).toBe(settings);
+    expect(readAddress(settings)).toEqual({ settings, blend: 0, before: null });
+  });
+
+  it("holds the blend to what there can be", () => {
+    expect(["7", "-1", "loud", ""].map((said) => readAddress(`blend=${said}`).blend)).toEqual([1, 0, 0, 0]);
   });
 });
 

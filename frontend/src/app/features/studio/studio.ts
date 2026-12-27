@@ -32,6 +32,7 @@ import { Measured } from "./measured";
 import { Landscape } from "./landscape";
 import { colourOf } from "./look";
 import { Parts } from "./parts";
+import { readAddress, writeAddress } from "./settings";
 import { Stage } from "./stage";
 import { StudioState } from "./studio-state";
 import { THEATRE, Theatre } from "./theatre";
@@ -85,6 +86,8 @@ export class Studio {
   /** What is known of the take, once the list has come. */
   readonly take = computed(() => this.store.take(this.id()));
   readonly download = computed(() => this.api.renderUrl(this.id(), this.state.query()));
+  /** The piece, and how much of the recording is heard with it. */
+  private readonly heard = computed(() => ({ settings: this.state.query(), blend: this.player.voice() }));
 
   /** The part being shaped, by its colour on the stage. */
   readonly colour = computed(() => colourOf(this.state.selected()));
@@ -101,18 +104,17 @@ export class Studio {
       const id = this.id();
       if (this.controls.knobs().length === 0) return;
       untracked(() => {
-        const link = new URLSearchParams(this.location.path().split("?")[1]);
-        // `before` is another whole query within this one, and no setting of its own.
-        const before = link.get("before");
-        link.delete("before");
-        this.state.open(id, link.toString(), before);
+        const { settings, blend, before } = readAddress(this.location.path().split("?")[1] ?? "");
+        this.player.voice.set(blend);
+        this.state.open(id, settings, before);
       });
     });
 
     // The address says what is playing, so a reload and a bookmark come back to it.
-    const playing = computed(() => (this.state.id() === null ? null : `${this.id()}?${this.state.query()}`));
+    const query = computed(() => writeAddress({ ...this.heard(), before: null }));
+    const playing = computed(() => (this.state.id() === null ? null : `${this.id()}?${query()}`));
     const address = (): void => {
-      if (playing() !== null) this.location.replaceState(`/take/${this.id()}`, this.state.query());
+      if (playing() !== null) this.location.replaceState(`/take/${this.id()}`, query());
     };
     toObservable(playing)
       .pipe(
@@ -157,9 +159,9 @@ export class Studio {
 
   copyLink(): void {
     // With what it is compared with, so that both people hear the same two things.
-    const query = new URLSearchParams(this.state.query());
-    if (this.state.changed()) query.set("before", this.state.write(this.state.before()));
-    const copied = this.clipboard.copy(`${window.location.origin}/take/${this.id()}?${query.toString()}`);
+    const before = this.state.changed() ? this.state.write(this.state.before()) : null;
+    const query = writeAddress({ ...this.heard(), before });
+    const copied = this.clipboard.copy(`${window.location.origin}/take/${this.id()}?${query}`);
     this.feedback.tell(copied ? "Link copied" : "The link could not be copied");
   }
 

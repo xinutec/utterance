@@ -175,9 +175,9 @@ shaped, and a slider is heard as it moves.
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.
 - **The address is the settings.** A reload, a bookmark and a link are the same
-  piece. A copied link also carries what the piece was compared with: there are two
-  listeners in two places, and passed on as instructions they would hear two slightly
-  different things.
+  piece, with as much of the recording heard under it. A copied link also carries what
+  the piece was compared with: there are two listeners in two places, and passed on as
+  instructions they would hear two slightly different things.
 - **What is drawn is what sounds.** The stage draws the arrangement: a ribbon for
   every voice, a light for every bell, the consonants above, and the melody the
   speaker spoke running through them.

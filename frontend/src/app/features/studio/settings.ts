@@ -154,6 +154,34 @@ function number(params: URLSearchParams, name: string, min: number, max: number,
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : otherwise;
 }
 
+/** What the address of a take's page says: the piece, and beside it how that is listened to. */
+export interface Address {
+  /** The settings, as {@link settingsQuery} writes them. */
+  readonly settings: string;
+  /** From the music alone at 0 to the recordings it was made from alone at 1. */
+  readonly blend: number;
+  /** What the piece is compared with, another whole settings string, where a link says so. */
+  readonly before: string | null;
+}
+
+/** The query string of an address, without the leading `?`. */
+export function writeAddress({ settings, blend, before }: Address): string {
+  const query = new URLSearchParams(settings);
+  if (blend > 0) query.set("blend", String(blend));
+  if (before !== null) query.set("before", before);
+  return query.toString();
+}
+
+/** What an address says: the inverse of {@link writeAddress}, and as wary as {@link parseSettings}. */
+export function readAddress(query: string): Address {
+  const link = new URLSearchParams(query);
+  const address = { blend: number(link, "blend", 0, 1, 0), before: link.get("before") };
+  // Neither is a setting, and what is left over may be none at all.
+  link.delete("blend");
+  link.delete("before");
+  return { ...address, settings: link.toString() };
+}
+
 /** Every part, the first one first. */
 export function parts(settings: Settings): readonly PartSettings[] {
   return [settings, ...settings.over];

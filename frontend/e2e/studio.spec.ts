@@ -20,6 +20,9 @@ const UNDER_A_DOT = [".mark"];
 
 const knob = (page: Page, name: string) => page.getByRole("slider", { name, exact: true });
 
+/** From the music alone to the recording alone. */
+const blend = (page: Page) => page.getByRole("slider", { name: "From the music to the recording" });
+
 /** The whole length the clock shows, as `0:24`. */
 const length = (page: Page) => page.locator("app-transport .whole");
 
@@ -220,6 +223,57 @@ test("a link opens at what it says, to compare with what it was", async ({ page 
   await expect(length(page)).toHaveText("/ 0:24");
   await page.getByRole("radio", { name: "Before" }).click();
   await expect(length(page)).toHaveText("/ 0:48");
+});
+
+test("how much of the recording is heard is in the address, and nothing the music is made again for", async ({ page }) => {
+  await page.goto(STUDIO);
+  await expectSettings(page, "?mapping=tonnetz&voices=7");
+  await expect(blend(page)).toHaveValue("0");
+  const made: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/part?")) made.push(r.url());
+  });
+  await blend(page).fill("0.4");
+  await expectSettings(page, "?mapping=tonnetz&voices=7&blend=0.4");
+  expect(made).toEqual([]);
+  // It is the same piece, so there is no before to tell it from.
+  await expect(page.getByRole("radio", { name: "Before" })).toBeDisabled();
+
+  await page.reload();
+  await expect(blend(page)).toHaveValue("0.4");
+  const heard = page.waitForRequest(`**/api/recordings/${TAKE.id}/audio`);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await heard;
+  expect(made.filter((url) => url.includes("blend"))).toEqual([]);
+
+  await blend(page).fill("0");
+  await expectSettings(page, "?mapping=tonnetz&voices=7");
+});
+
+test("a copied link has all that is heard in it, and what that is compared with", async ({ page }) => {
+  // Written down here and not on the clipboard, which belongs to whoever runs this.
+  await page.addInitScript(() => {
+    document.execCommand = (): boolean => {
+      const { value } = document.querySelector<HTMLTextAreaElement>("textarea[aria-hidden]") ?? { value: "" };
+      document.documentElement.dataset["copied"] = value;
+      return true;
+    };
+  });
+  await page.goto(`${STUDIO}?mapping=tonnetz&voices=7&blend=0.4`);
+  await expect(blend(page)).toHaveValue("0.4");
+  await knob(page, "Voices").press("ArrowRight");
+  await page.getByRole("button", { name: "More for this take" }).click();
+  await page.getByRole("menuitem", { name: "Copy a link to it" }).click();
+  await expect(page.getByText("Link copied")).toBeVisible();
+
+  const { pathname, searchParams } = new URL((await page.locator("html").getAttribute("data-copied")) ?? "");
+  expect(pathname).toBe(STUDIO);
+  expect(Object.fromEntries(searchParams)).toEqual({
+    mapping: "tonnetz",
+    voices: "8",
+    blend: "0.4",
+    before: "mapping=tonnetz&voices=7",
+  });
 });
 
 test("with no vowels recorded, it says what to do about it", async ({ page }) => {
@@ -548,7 +602,7 @@ test("the recordings of all the parts can be heard under the music", async ({ pa
   await page.goto(LAYERED);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   const heard = [TAKE, OTHER].map(({ id }) => page.waitForRequest(`**/api/recordings/${id}/audio`));
-  await page.getByRole("slider", { name: "From the music to the recording" }).fill("1");
+  await blend(page).fill("1");
   await Promise.all(heard);
 });
 
