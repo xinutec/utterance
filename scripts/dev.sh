@@ -14,7 +14,7 @@ nix develop -c bash -c '
 
   cargo build
 
-  cargo run &
+  cargo run --bin utterance &
   backend=$!
   # Take the whole process group down on exit, or ng serve outlives the script
   # and holds :4200 against the next run.

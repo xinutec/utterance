@@ -51,7 +51,7 @@ nix develop -c bash -c 'cd frontend && pnpm install --frozen-lockfile && pnpm ru
 BIND_ADDR=0.0.0.0:8181 \
   DATA_DIR="$PWD/data" \
   STATIC_DIR="$PWD/frontend/dist/utterance-web/browser" \
-  nix develop -c cargo run --release
+  nix develop -c cargo run --release --bin utterance
 ```
 
 Then <http://localhost:8181>. Binding `0.0.0.0` also serves the LAN, so another
@@ -62,7 +62,7 @@ plain-HTTP LAN address is not.
 Backend alone, API only:
 
 ```sh
-nix develop -c cargo run
+nix develop -c cargo run --bin utterance
 ```
 
 Recordings live in `data/`, one directory per take holding the audio, its
