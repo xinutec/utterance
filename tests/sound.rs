@@ -169,7 +169,7 @@ fn a_part_goes_together_with_the_one_it_plays_over() {
         let points: Vec<f32> = both.iter().filter_map(|m| m.harmony).collect();
         points.iter().sum::<f32>() / points.len() as f32
     };
-    let ground = Ground::of(&first).expect("chords");
+    let ground = Ground::of(&[(0.0, &first)], first.duration_s).expect("chords");
     let alone = over(None);
     let its_own_way = over(Some(&first));
     let following = over(Some(&utterance_mapping::over::over(

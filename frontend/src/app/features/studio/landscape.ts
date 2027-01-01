@@ -43,6 +43,8 @@ export class Landscape {
 
   /** Where the part being shaped is, by the moods round about. */
   readonly where = computed(() => {
+    if (this.state.draws() !== null) return "Move the dot, and it will do the same again by itself.";
+    if (this.state.part().path) return "On its way over the map, over and over.";
     const moods = this.state.moods();
     const here = moods.find(({ query }) => query === this.state.manner());
     if (here) return `${here.name}: ${here.about.charAt(0).toLowerCase()}${here.about.slice(1)}`;
@@ -97,7 +99,7 @@ export class Landscape {
   private from(): string | undefined {
     const before = this.state.before();
     const was = parts(before)[this.state.selected()];
-    const named = (whole: string, manner: string | undefined): string | undefined =>
+    const named = (whole: string, manner: string | null | undefined): string | undefined =>
       this.kept().find(({ settings }) => this.state.write(settings) === whole)?.kept.name ??
       this.state.moods().find((mood) => mood.query === manner)?.name;
     return (

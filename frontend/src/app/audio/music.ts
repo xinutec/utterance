@@ -19,28 +19,67 @@ export function durationOf([first]: Music): number {
   return first.part.durationS;
 }
 
+/** Seconds between two looks at where in its take a part is. The backend has the same. */
+const LOOK_S = 0.25;
+
+/** How far through its take a part is, 0..1, `at` seconds into one of its arrangements. */
+export function throughAt(part: Part, plays: number, at: number): number {
+  const looks = part.through[plays] ?? [];
+  if (looks.length === 0) return Math.min(1, Math.max(0, at / part.roundS));
+  const place = Math.max(0, at) / LOOK_S;
+  const [from, to] = [looks[Math.floor(place)] ?? 1, looks[Math.floor(place) + 1] ?? 1];
+  return from + (to - from) * (place % 1);
+}
+
+/** The moment of an arrangement at which that much of the take has gone by. */
+function momentOf(part: Part, plays: number, share: number): number {
+  const looks = part.through[plays] ?? [];
+  if (looks.length === 0) return share * part.roundS;
+  const after = looks.findIndex((look) => look > share);
+  const [from, to] = [looks[after - 1], looks[after]];
+  if (from === undefined || to === undefined) return after === 0 ? 0 : (part.plays.arrangements[plays]?.durationS ?? 0);
+  return (after - 1 + (share - from) / (to - from)) * LOOK_S;
+}
+
+/** How many rounds of the first part have gone by at a moment, parts of one included. */
+export function roundsAt([{ part }]: Music, at: number): number {
+  const { rounds } = part.plays;
+  const begun = Math.max(0, rounds.filter((round) => round.startS <= at).length - 1);
+  const round = rounds[begun];
+  return round ? begun + throughAt(part, round.plays, at - round.startS) : 0;
+}
+
+/** The moment at which so many rounds have gone by. */
+function secondsOf([{ part }]: Music, gone: number): number {
+  const round = part.plays.rounds[Math.floor(gone)];
+  return round ? round.startS + momentOf(part, round.plays, gone % 1) : part.durationS;
+}
+
 /**
  * Where to go on in `music`, `at` seconds into what was played before it: as far into the
  * same round of the first part, since at another pace that is another moment.
  */
 export function carriedOver(before: Music | null, music: Music, at: number): number {
-  const { roundS } = music[0].part;
-  const there = Math.max(0, at) * (before ? roundS / before[0].part.roundS : 1);
-  return there < durationOf(music) ? there : there % roundS;
+  const gone = roundsAt(before ?? music, Math.max(0, at));
+  return secondsOf(music, gone < music[0].part.plays.rounds.length ? gone : gone % 1);
 }
 
 /** Whether two pieces come round at the same moments, so that one can turn into the other on the same clock. */
 export function inStep(before: Music | null, music: Music): boolean {
-  return before?.[0].part.roundS === music[0].part.roundS && durationOf(before) === durationOf(music);
+  if (!before) return false;
+  const [one, other] = [before[0].part, music[0].part];
+  if (one === other) return true;
+  const even = [one, other].every(({ through }) => through.every((looks) => looks.length === 0));
+  return even && one.roundS === other.roundS && one.durationS === other.durationS;
 }
 
 /** Which time through a part it is at a moment of the piece, and how far into it: nothing while the part rests. */
 export function roundAt(
   { plays }: Part,
   at: number,
-): { readonly arrangement: Arrangement; readonly at: number } | null {
+): { readonly arrangement: Arrangement; readonly plays: number; readonly at: number } | null {
   const round = plays.rounds.filter((r) => r.startS <= at).at(-1);
   const arrangement = round && plays.arrangements[round.plays];
   if (!round || !arrangement || at >= round.startS + arrangement.durationS) return null;
-  return { arrangement, at: at - round.startS };
+  return { arrangement, plays: round.plays, at: at - round.startS };
 }

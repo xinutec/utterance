@@ -4,10 +4,19 @@
  * pitch.
  */
 
-import { type Playing, roundAt } from "./music";
+import { type Playing, roundAt, throughAt } from "./music";
 
 /** How far a recording may slip from its part before it is put back. */
 const SLIP_S = 0.12;
+
+/**
+ * On a path its pace changes all the time, and some browsers hesitate at every change and
+ * every time it is put back. So there it is read over this long, one that differs by less
+ * than this share is the same, and it may slip further.
+ */
+const READ_S = 1;
+const SAME_PACE = 0.08;
+const PATH_SLIP_S = 0.25;
 
 /** Beyond these a browser refuses, and nobody would call it a voice. */
 const SLOWEST = 0.25;
@@ -40,10 +49,14 @@ export class Originals {
       const url = this.urlOf(take);
       if (!sound.src.endsWith(url)) sound.src = url;
       // Unknown until its header has arrived; the next look will know.
-      const pace = Number.isFinite(sound.duration) ? sound.duration / part.roundS : 1;
-      sound.playbackRate = Math.min(FASTEST, Math.max(SLOWEST, pace));
-      const there = round.at * pace;
-      if (Math.abs(sound.currentTime - there) > SLIP_S) sound.currentTime = there;
+      const long = Number.isFinite(sound.duration) ? sound.duration : part.roundS;
+      const there = long * throughAt(part, round.plays, round.at);
+      const goes = (part.through[round.plays]?.length ?? 0) > 0;
+      const from = Math.max(0, Math.min(round.at, round.arrangement.durationS - READ_S));
+      const read = throughAt(part, round.plays, from + READ_S) - throughAt(part, round.plays, from);
+      const pace = Math.min(FASTEST, Math.max(SLOWEST, goes ? (long * read) / READ_S : long / part.roundS));
+      if (Math.abs(pace / sound.playbackRate - 1) > (goes ? SAME_PACE : 0)) sound.playbackRate = pace;
+      if (Math.abs(sound.currentTime - there) > (goes ? PATH_SLIP_S : SLIP_S)) sound.currentTime = there;
       if (sound.paused) {
         // dev-lint: allow-ignored-error it plays at the next look, or the music goes on without it
         sound.play().catch(() => {});

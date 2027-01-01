@@ -17,6 +17,25 @@
 <p class="where" aria-live="polite">{{ where() }}</p>
 
 <div class="do">
+  @if (state.draws() === null) {
+    <button matButton type="button" [disabled]="state.music() === null" (click)="state.draw()">
+      <mat-icon>gesture</mat-icon>
+      {{ state.part().path ? "Draw another" : "Draw a path" }}
+    </button>
+    @if (state.part().path) {
+      <button matButton type="button" (click)="state.stay()">
+        <mat-icon>push_pin</mat-icon>
+        Stay here
+      </button>
+    }
+  } @else {
+    <button matButton="filled" type="button" (click)="state.finish()">
+      <mat-icon>stop</mat-icon>
+      Done
+    </button>
+  }
+</div>
+<div class="do">
   <button matButton type="button" (click)="state.surprise()">
     <mat-icon>casino</mat-icon>
     Surprise me

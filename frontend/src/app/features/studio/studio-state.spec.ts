@@ -87,6 +87,19 @@ function setUp() {
     load: vi.fn((music: Music) => played.push(music)),
     now: () => 0,
     durationS: signal(10),
+    playing: signal(false),
+    at: signal(0),
+    loops: signal(true),
+    /** Rounds of the first part gone by, which here is a clock the test sets. */
+    gone: signal(0),
+    rounds: (): number => player.gone(),
+    seek: vi.fn(() => {
+      player.gone.set(0);
+    }),
+    play: vi.fn(() => {
+      player.playing.set(true);
+      return Promise.resolve();
+    }),
   };
   const controls = {
     knobs: signal([SPACE, TONE]),
@@ -121,7 +134,13 @@ function setUp() {
     asked[index]?.answer.error(new ApiError({ kind: "rejected", code, message: code }));
     TestBed.tick();
   };
-  return { state, api, asked, played, answer, refuse, feedback, turn, heard };
+  /** Be so many rounds into the piece. */
+  const go = (rounds: number): void => {
+    player.gone.set(rounds);
+    player.at.update((at) => at + 1);
+    TestBed.tick();
+  };
+  return { state, api, asked, played, player, answer, refuse, feedback, turn, heard, go };
 }
 
 beforeEach(() => {
@@ -431,6 +450,94 @@ describe("the map", () => {
     expect(state.places()[0]).toEqual([0.612, 0.487]);
     state.undo();
     expect(at(state)).toEqual([0.5, 0.65]);
+  });
+
+  describe("a path", () => {
+    it("is where the finger was and when, made of what there was before, and one step to take back", async () => {
+      const { state, go, player } = setUp();
+      state.open("a", "mapping=field&space=0.5", null);
+      await state.draw();
+      expect(state.draws()).toBe(0);
+      go(0.25);
+      state.wander(0, [0.75, 0.25]);
+      go(0.5);
+      state.wander(0, [1, 1]);
+      go(0.9);
+      state.finish();
+
+      const path = [
+        { when: 0, place: [0.5, 0.5] },
+        // It waited until the finger came, and where the finger had been until it went on.
+        { when: 0.25, place: [0.5, 0.5] },
+        { when: 0.25, place: [0.75, 0.25] },
+        { when: 0.5, place: [0.75, 0.25] },
+        { when: 0.5, place: [1, 1] },
+      ];
+      expect(state.settings()).toMatchObject({ knobs: { space: 0.5 }, rounds: 1, path });
+      expect(player.seek).toHaveBeenLastCalledWith(0);
+      // The sliders show where it is just then, and are nobody's to turn.
+      go(0.3);
+      expect(at(state)).toEqual([0.75, 0.25]);
+      expect(state.value(TONE)).toBe(0.5);
+      expect(state.goes(TONE)).toBe(true);
+      state.undo();
+      expect(state.query()).toBe("mapping=field&space=0.5");
+      expect(state.canUndo()).toBe(false);
+    });
+
+    it("lasts as long as somebody draws, where nothing says how long that is", async () => {
+      const { state, go } = setUp();
+      state.open("a", "mapping=field", null);
+      await state.draw();
+      for (const rounds of [0.5, 0.95, 0.2, 0.9, 0.3]) go(rounds);
+      state.wander(0, [1, 1]);
+      state.finish();
+      expect(state.settings().rounds).toBe(3);
+      expect(state.settings().path?.at(-1)?.when).toBeCloseTo(2.3 / 3);
+    });
+
+    it("ends with a piece that has a length", async () => {
+      const { state, go } = setUp();
+      state.open("a", "mapping=field&rounds=4", null);
+      await state.draw();
+      go(1);
+      state.wander(0, [1, 1]);
+      go(3.9);
+      go(0.05);
+      expect(state.draws()).toBeNull();
+      expect(state.settings().rounds).toBe(4);
+      expect(state.settings().path?.at(-1)?.when).toBeCloseTo(0.25);
+    });
+
+    it("ends with the music, and is none where the finger stood still", async () => {
+      const { state, go, player } = setUp();
+      state.open("a", "mapping=field", null);
+      await state.draw();
+      TestBed.tick();
+      go(0.4);
+      player.playing.set(false);
+      TestBed.tick();
+      expect([state.draws(), state.settings().path, state.canUndo()]).toEqual([null, null, false]);
+    });
+
+    it("gives way to a finger, a mood and staying, which are another sound", () => {
+      const drawn = "mapping=field&path=0.500.500_1000.1000.0";
+      for (const change of ["wander", "pickUp", "stay"] as const) {
+        const { state, go } = setUp();
+        state.open("a", `${drawn}&rounds=2`, null);
+        go(1);
+        if (change === "wander") state.wander(0, [0.2, 0.2]);
+        if (change === "pickUp") state.pickUp({ mapping: ["notes"], knobs: {} });
+        if (change === "stay") state.stay();
+        expect(state.settings().path).toBeNull();
+        // Halfway along it.
+        if (change === "stay") expect(at(state)).toEqual([0.75, 0.25]);
+        if (change === "stay") expect(state.settings().rounds).toBe(1);
+        state.undo();
+        expect(state.settings().path).not.toBeNull();
+        TestBed.resetTestingModule();
+      }
+    });
   });
 
   it("does not throw away at the first touch what was set by hand", () => {

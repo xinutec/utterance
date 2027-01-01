@@ -74,6 +74,26 @@ impl Field {
         self.colour.len()
     }
 
+    /// What it is at these frames, and between them, as a field with `hop_s` from each to
+    /// the next.
+    pub fn read_at(&self, frames: &[f32], hop_s: f32) -> Self {
+        let read = |series: &Vec<f32>| -> Vec<f32> {
+            let value = |i: usize| series.get(i).or(series.last()).copied().unwrap_or(0.0);
+            let between = |place: &f32| {
+                let (from, over) = (place.max(0.0) as usize, place.max(0.0).fract());
+                value(from) + (value(from + 1) - value(from)) * over
+            };
+            frames.iter().map(between).collect()
+        };
+        Self {
+            hop_s,
+            voices: self.voices.iter().map(read).collect(),
+            gains: self.gains.iter().map(read).collect(),
+            colour: read(&self.colour),
+            breath: read(&self.breath),
+        }
+    }
+
     /// How many voices sound at once.
     pub fn voice_count(&self) -> usize {
         self.voices.len()

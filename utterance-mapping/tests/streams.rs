@@ -5,11 +5,12 @@ mod common;
 
 use common::*;
 use utterance_analysis::voiceprint::Voiceprint;
+use utterance_mapping::course::Course;
 use utterance_mapping::params::Params;
 use utterance_mapping::streams::{Streams, smooth};
 
 fn read(vp: &Voiceprint, params: Params) -> Streams {
-    Streams::read(vp, &voice(), &params)
+    Streams::read(vp, &voice(), &Course::steady(params))
 }
 
 /// A take whose high band is noisy in the middle and clear elsewhere, while the

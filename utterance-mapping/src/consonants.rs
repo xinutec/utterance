@@ -34,11 +34,8 @@ const MAX_NOISE_BANDWIDTH_HZ: f32 = 4_000.0;
 /// The narrowest band, so a highly tonal frame still sounds like something.
 const MIN_NOISE_BANDWIDTH_HZ: f32 = 250.0;
 
-/// The consonants of a take, `loudness` times as loud as they were spoken.
-pub fn compose(vp: &Voiceprint, loudness: f32) -> Vec<NoiseEvent> {
-    if loudness <= 0.0 {
-        return Vec::new();
-    }
+/// The consonants of a take, `loudness` times as loud as they were spoken, by the frame they begin at.
+pub fn compose(vp: &Voiceprint, loudness: impl Fn(usize) -> f32) -> Vec<NoiseEvent> {
     let level = level(vp);
     let flatness = &vp.texture.flatness;
     let voiced = &vp.pitch.hz;
@@ -54,7 +51,10 @@ pub fn compose(vp: &Voiceprint, loudness: f32) -> Vec<NoiseEvent> {
         match (noisy, run) {
             (true, None) => run = Some(i),
             (false, Some(start)) => {
-                if let Some(mut event) = burst(vp, start, i, &level) {
+                let loudness = loudness(start);
+                if loudness > 0.0
+                    && let Some(mut event) = burst(vp, start, i, &level)
+                {
                     event.amplitude *= loudness;
                     out.push(event);
                 }

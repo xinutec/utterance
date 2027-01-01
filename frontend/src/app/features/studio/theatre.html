@@ -14,6 +14,18 @@
     <mat-icon>{{ player.playing() ? "pause" : "play_arrow" }}</mat-icon>
   </button>
   <span class="clock">{{ player.at() | clock }} / {{ player.durationS() | clock }}</span>
+  @if (played()) {
+    @let draws = state.draws() !== null;
+    <button
+      matIconButton
+      type="button"
+      [attr.aria-label]="draws ? 'Done drawing' : 'Draw a path'"
+      [class.on]="draws"
+      (click)="draws ? state.finish() : state.draw()"
+    >
+      <mat-icon>{{ draws ? "stop_circle" : "gesture" }}</mat-icon>
+    </button>
+  }
   <button
     matIconButton
     type="button"

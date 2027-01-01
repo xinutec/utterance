@@ -9,6 +9,7 @@ import type { Kept, Knob, Mapping, MoodChoice, Noticed, Part, RecordingMeta, Ret
 import { ApiError, RecordingsApi } from "../../recordings-api";
 import { explain } from "../../recordings-store";
 import { Feedback } from "../../shared/feedback";
+import { type Path, type Stop, placeAt, simplified } from "./path";
 import {
   INITIAL_SETTINGS,
   type Joined,
@@ -30,7 +31,7 @@ import {
   withMappings,
   withPart,
 } from "./settings";
-import { type Place, SoundMap, within } from "./sound-map";
+import { type Place, SoundMap, apart, within } from "./sound-map";
 
 /** Parts held on to, so that before and now, and undo, answer at once. */
 const REMEMBERED = 32;
@@ -43,6 +44,15 @@ const JOINS_AT = 0.7;
 
 /** A hand that has been still this long has finished moving something. */
 const SETTLED_MS = 700;
+
+/** Nearer than this to where it began, as a share of the way across, a finger has not moved. */
+const STILL = 0.02;
+
+/** A finger that has rested this long on its way was waiting there, in rounds. */
+const RESTED = 0.01;
+
+/** Rounds a piece may come to have by somebody going on drawing. */
+const MOST_DRAWN = 24;
 
 /** Steps that can be taken back. */
 const HISTORY = 50;
@@ -70,6 +80,20 @@ interface Left {
   readonly manner: string;
   readonly at: Place;
   readonly own: Manner;
+}
+
+/** A path while a finger draws it. */
+interface Drawing {
+  readonly which: number;
+  /** How everything was before, and how many steps could be taken back then. */
+  readonly from: Settings;
+  readonly steps: number;
+  /** Where it has been, and when, in rounds of the first part. */
+  readonly stops: Path;
+  /** Rounds of the whole piece that went by before this time through it. */
+  readonly before: number;
+  /** Rounds gone by when last looked. */
+  readonly last: number;
 }
 
 /** What a step taken back returns to: how it was, and what that was compared with. */
@@ -130,10 +154,27 @@ export class StudioState {
     if (!this.map()) return [];
     const left = this.left();
     return parts(this.settings()).map((part, which) => {
+      if (part.path) return placeAt(part.path, this.share());
       // To where the finger was exactly, which is between two steps of every slider.
       if (left?.which === which && left.manner === this.writeManner(part)) return left.at;
       return this.placeOf(part);
     });
+  });
+
+  private readonly drawing = signal<Drawing | null>(null);
+  /** Which part's path is being drawn, if any is. */
+  readonly draws = computed(() => this.drawing()?.which ?? null);
+  /** The path of every part, as far as it is drawn. */
+  readonly paths = computed<readonly (Path | null)[]>(() => {
+    const drawing = this.drawing();
+    return parts(this.settings()).map((part, which) => (drawing?.which === which ? drawing.stops : part.path));
+  });
+  /** How far into the piece it is, 0..1, by rounds of the first part, a few times a second. */
+  private readonly share = computed(() => this.player.rounds(this.player.at()) / (this.settings().rounds || 1));
+  /** The part being shaped as it sounds just now: on a path that is another every moment. */
+  private readonly sounds = computed<PartSettings>(() => {
+    const [map, part] = [this.map(), this.part()];
+    return map && part.path ? map.sound(placeAt(part.path, this.share()), part, part) : part;
   });
 
   readonly music = signal<Music | null>(null);
@@ -146,7 +187,7 @@ export class StudioState {
   /** The settings as a query string: a link, a request, a name for the choice. */
   readonly query = computed(() => this.write(this.settings()));
   /** How the part being shaped is played, in the same way: what a mood is compared with. */
-  readonly manner = computed(() => this.writeManner(this.part()));
+  readonly manner = computed(() => (this.part().path ? null : this.writeManner(this.part())));
 
   private readonly history = signal<readonly Step[]>([]);
   readonly canUndo = computed(() => this.history().length > 0);
@@ -167,6 +208,16 @@ export class StudioState {
       untracked(() => {
         this.wanted = { id, settings: heard, queries };
         this.fulfil();
+      });
+    });
+
+    // A path that is drawn goes on for as long as the piece does, and ends with it.
+    effect(() => {
+      const playing = this.player.playing();
+      this.player.at();
+      untracked(() => {
+        if (playing) this.follow();
+        else this.finish();
       });
     });
 
@@ -203,6 +254,7 @@ export class StudioState {
     // What the link says, else how it was left, else the mood everybody starts from.
     const start = this.read([query, remembered(id), mood?.settings].find((q) => q) ?? "");
     this.id.set(id);
+    this.drawing.set(null);
     this.chosen.set(0);
     this.settings.set(start);
     this.before.set(before === null ? start : this.read(before));
@@ -233,7 +285,12 @@ export class StudioState {
   }
 
   value(knob: Knob): number {
-    return knobValue(this.part(), knob);
+    return knobValue(this.sounds(), knob);
+  }
+
+  /** Whether a knob goes along a path, which is no hand's to turn. */
+  goes(knob: Knob): boolean {
+    return this.part().path !== null && knob.carries !== null;
   }
 
   turn(knob: Knob, value: number): void {
@@ -266,16 +323,88 @@ export class StudioState {
     this.select(which);
     // Whatever the finger finds is a place of its own while it wanders, or its first touch
     // would throw away what was set by hand. What it left there itself is on the map already.
-    const own = left?.which === which && left.manner === this.writeManner(part) ? left.own : part;
+    const drawn = this.drawing();
+    // All of a path is made from one setting, which is what it is played from afterwards.
+    const from = drawn?.which === which ? parts(drawn.from)[which] : undefined;
+    const own = from ?? (left?.which === which && left.manner === this.writeManner(part) ? left.own : part);
     const { knobs } = map.sound(at, part, own);
-    this.move(withPart(this.settings(), which, (p) => ({ ...p, knobs })));
+    this.move(withPart(this.settings(), which, (p) => ({ ...p, knobs, path: null })));
+    if (from) this.follow(at);
     this.left.set({ which, manner: this.writeManner({ ...part, knobs }), at, own });
   }
 
   /** Play the part being shaped in the manner of a mood. What is changed from here on is compared with it. */
   pickUp(mood: Manner): void {
     const { mapping, knobs } = mood;
-    this.adopt(withPart(this.settings(), this.selected(), (part) => ({ ...part, mapping, knobs })));
+    this.adopt(withPart(this.settings(), this.selected(), (part) => ({ ...part, mapping, knobs, path: null })));
+  }
+
+  /** Draw the way of the part being shaped over the map from now on, from the beginning of the piece. */
+  async draw(): Promise<void> {
+    if (this.drawing()) return;
+    const [which, from, steps] = [this.selected(), this.settings(), this.history().length];
+    const place = this.places()[which];
+    if (!place) return;
+    this.hearingBefore.set(false);
+    this.player.loops.set(true);
+    this.player.seek(0);
+    await this.player.play();
+    if (!this.player.playing()) return;
+    // What is heard while it is drawn is where the finger is.
+    this.settings.set(withPart(from, which, (part) => ({ ...part, path: null })));
+    this.drawing.set({ which, from, steps, stops: [{ when: 0, place }], before: 0, last: 0 });
+  }
+
+  /** Have the path that was drawn be how the part is played; or nothing changed, if the finger stood still. */
+  finish(): void {
+    const drawing = this.drawing();
+    if (!drawing) return;
+    this.drawing.set(null);
+    const { which, from, steps, stops, before, last } = drawing;
+    this.history.update((all) => all.slice(0, steps));
+    this.settings.set(from);
+    const [start] = stops;
+    if (!start || stops.every(({ place }) => apart(place, start.place) < STILL)) return;
+    // A part by itself lasts for as long as somebody drew. Others have said how long it is.
+    const drawn = before + last;
+    const rounds = this.grows(from) ? Math.max(1, Math.ceil(drawn - 0.1)) : from.rounds;
+    const path = simplified(stops.map(({ when, place }) => ({ when: Math.min(1, when / rounds), place })));
+    this.step({ ...withPart(from, which, (part) => ({ ...part, path })), rounds });
+    // To hear it from the beginning.
+    this.player.seek(0);
+  }
+
+  /** Have the part being shaped stay where it is from here on, as it sounds just now. */
+  stay(): void {
+    const { knobs } = this.sounds();
+    const settings = withPart(this.settings(), this.selected(), (part) => ({ ...part, knobs, path: null }));
+    this.step(alone(settings) ? { ...settings, rounds: 1 } : settings);
+  }
+
+  /** Whether a piece has no length of its own yet, for whoever draws to decide. */
+  private grows(settings: Settings): boolean {
+    return settings.over.length === 0 && settings.rounds === 1;
+  }
+
+  /** Note where the path being drawn is now, which is where it was unless the finger has gone to `at`. */
+  private follow(at?: Place): void {
+    const drawing = this.drawing();
+    if (!drawing) return;
+    const { from, stops, last } = drawing;
+    const now = this.player.rounds();
+    // The piece has come round.
+    const again = last - now > from.rounds / 2;
+    if (again && (!this.grows(from) || drawing.before + from.rounds >= MOST_DRAWN)) {
+      this.drawing.set({ ...drawing, last: from.rounds });
+      this.finish();
+      return;
+    }
+    const before = drawing.before + (again ? from.rounds : 0);
+    const resting = stops.at(-1);
+    const when = Math.max(before + now, resting?.when ?? 0);
+    const waited = at && resting && when - resting.when > RESTED ? [{ when, place: resting.place }] : [];
+    const come: readonly Stop[] = at ? [...waited, { when, place: at }] : [];
+    this.drawing.set({ ...drawing, before, last: now, stops: [...stops, ...come] });
   }
 
   /** Take up settings whole, every part of them. */
@@ -299,7 +428,7 @@ export class StudioState {
   join(take: RecordingMeta, role: MoodChoice, { at, returns }: { at: number; returns: Returns }): void {
     const settings = this.settings();
     const { mapping, knobs } = this.read(role.settings);
-    const joined: Joined = { take: take.id, mapping, knobs, level: JOINS_AT, muted: false, at, returns };
+    const joined: Joined = { take: take.id, mapping, knobs, path: null, level: JOINS_AT, muted: false, at, returns };
     // For all of it to be heard, or for long enough to meet the first in many places.
     const roundS = this.music()?.[0].part.roundS ?? take.durationS;
     const least = Math.ceil((returns === "freely" ? LONG_S : take.durationS) / roundS);
@@ -315,7 +444,8 @@ export class StudioState {
   leave(which: number): void {
     const settings = this.settings();
     const over = settings.over.filter((_, i) => i + 1 !== which);
-    this.step({ ...settings, over, rounds: over.length > 0 ? settings.rounds : 1 });
+    const left = { ...settings, over };
+    this.step(alone(left) ? { ...left, rounds: 1 } : left);
     this.chosen.update((chosen) => (chosen >= which ? chosen - 1 : chosen));
   }
 
@@ -342,6 +472,7 @@ export class StudioState {
   }
 
   undo(): void {
+    this.drawing.set(null);
     const last = this.history().at(-1);
     if (!last) return;
     this.history.update((all) => all.slice(0, -1));
@@ -458,7 +589,8 @@ export class StudioState {
     }
     const without = (settings: Settings): Settings => {
       const over = settings.over.filter(({ take }) => !gone.includes(take));
-      return { ...settings, over, rounds: over.length > 0 ? settings.rounds : 1 };
+      const left = { ...settings, over };
+      return alone(left) ? { ...left, rounds: 1 } : left;
     };
     this.before.update(without);
     this.settings.update(without);
@@ -498,6 +630,9 @@ export class StudioState {
     if (this.remembered.size > REMEMBERED && !oldest.done) this.remembered.delete(oldest.value);
   }
 }
+
+/** Whether there is nothing for a piece to last longer for than once round. */
+const alone = ({ over, path }: Settings): boolean => over.length === 0 && path === null;
 
 const key = ({ id }: Wish, query: string): string => `${id}?${query}`;
 

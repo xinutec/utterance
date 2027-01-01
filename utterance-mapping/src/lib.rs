@@ -20,6 +20,7 @@
 )]
 
 pub mod consonants;
+pub mod course;
 pub mod dissonance;
 pub mod field;
 pub mod lattice;
@@ -29,6 +30,7 @@ pub mod moods;
 pub mod notes;
 pub mod over;
 pub mod params;
+pub mod path;
 pub mod rounds;
 pub mod score;
 pub mod streams;

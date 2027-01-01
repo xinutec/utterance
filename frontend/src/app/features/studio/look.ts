@@ -7,6 +7,7 @@
  * sounds.
  */
 
+import { throughAt } from "../../audio/music";
 import type { Arrangement, Part } from "../../models";
 
 /** The colours tones go through from the darkest to the brightest, as red, green and blue. */
@@ -99,7 +100,10 @@ export interface Bar {
   readonly colour: number;
 }
 
-/** One part of a piece. Its rounds differ only in their notes, and are looked at as they come into view. */
+/**
+ * One part of a piece. Its rounds differ only in their notes and are looked at as they come
+ * into view, unless it goes its way over the map: then each is another.
+ */
 export class PartLook {
   /** All of the piece in a row, what the part does in it. */
   readonly bars: readonly Bar[];
@@ -114,19 +118,29 @@ export class PartLook {
     readonly place: number,
   ) {
     this.palette = paletteOf(place);
-    const first = this.round(0);
-    this.low = first?.low ?? Infinity;
-    this.high = first?.high ?? -Infinity;
-    this.bars = first ? bars(first, part) : [];
+    const goes = part.through.some((looks) => looks.length > 0);
+    const seen = (goes ? part.plays.arrangements.map((_, i) => this.round(i)) : [this.round(0)]).filter((l) => l !== null);
+    this.low = Math.min(...seen.map((l) => l.low));
+    this.high = Math.max(...seen.map((l) => l.high));
+    this.bars = bars(part, (plays) => seen[goes ? plays : 0]);
   }
 
   /** How one of its arrangements looks. */
   round(plays: number): Look | null {
     const arrangement = this.part.plays.arrangements[plays];
     if (!arrangement) return null;
-    const held = this.seen.get(plays) ?? look(arrangement, this.part, this.place);
+    const held = this.seen.get(plays) ?? look(arrangement, this.melody(plays), this.place);
     this.seen.set(plays, held);
     return held;
+  }
+
+  /** The speaker's melody as it goes by in one of them: slower where that is slower. */
+  private melody(plays: number): Pick<Part, "melody" | "roundS"> {
+    const { melody, through, roundS, plays: loop } = this.part;
+    const lasts = loop.arrangements[plays]?.durationS;
+    if (!through[plays]?.length || !lasts) return { melody, roundS };
+    const at = (i: number): number => throughAt(this.part, plays, ((i + 0.5) * lasts) / melody.length);
+    return { roundS: lasts, melody: melody.map((_, i) => melody[Math.floor(at(i) * melody.length)] ?? null) };
   }
 }
 
@@ -204,19 +218,21 @@ export function look(
   };
 }
 
-/** All of a piece in a row of bars, going by the first of a part's rounds: the others are as loud. */
-function bars(first: Look, { durationS, plays }: Part): Bar[] {
+/** All of a piece in a row of bars, given how each of its arrangements looks. */
+function bars({ durationS, plays }: Part, looks: (plays: number) => Look | undefined): Bar[] {
   const each = durationS / BARS;
   const raw = Array.from({ length: BARS }, (_, i) => {
     const round = plays.rounds.filter(({ startS }) => startS <= (i + 0.5) * each).at(-1);
     const at = (i + 0.5) * each - (round?.startS ?? Infinity);
-    const point = Math.round(at / first.stepS);
-    const sung = first.ribbons.reduce((sum, r) => sum + (r.width[point] ?? 0), 0);
-    const ringing = first.strikes.reduce((sum, s) => {
+    const look = looks(round?.plays ?? 0);
+    if (!look) return { height: 0, colour: 0.6 };
+    const point = Math.round(at / look.stepS);
+    const sung = look.ribbons.reduce((sum, r) => sum + (r.width[point] ?? 0), 0);
+    const ringing = look.strikes.reduce((sum, s) => {
       const age = at - s.at;
       return age < 0 ? sum : sum + s.size * Math.exp((-4 * age) / s.rings);
     }, 0);
-    return { height: sung + ringing, colour: first.colour[point] ?? 0.6 };
+    return { height: sung + ringing, colour: look.colour[point] ?? 0.6 };
   });
   // Against its own loudest, or speech would be a row of dots.
   const tallest = peak(raw.map((bar) => bar.height));

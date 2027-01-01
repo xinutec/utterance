@@ -14,9 +14,11 @@
 use utterance_analysis::frame::Frame;
 use utterance_analysis::voiceprint::Voiceprint;
 
-use crate::params::{Params, bind_scale};
+use crate::course::Course;
+use crate::params::bind_scale;
 use crate::score::Event;
 use crate::streams::{ROOT_FRAMES, Streams, frames};
+use crate::tuning::Degree;
 use crate::voice::Voice;
 use crate::voicing::Held;
 
@@ -37,10 +39,12 @@ const SILENCE_FLOOR: f32 = 0.03;
 const MOVEMENT_S: f32 = 0.5;
 
 /// The notes of a take, ascending by start time.
-pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params) -> Vec<Event> {
-    let scale = bind_scale(&voice.tuning.scale(params.notes), params.bind);
-    let highest = (scale.len() - 1) as f32;
-    let octaves = REGISTER_OCTAVES + REGISTER_PER_REACH * params.reach;
+pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, course: &Course) -> Vec<Event> {
+    let scales: Vec<Vec<Degree>> = (0..=course.most_notes())
+        .map(|notes| bind_scale(&voice.tuning.scale(notes), course.at(0).bind))
+        .collect();
+    let scale = |i: usize| &scales[course.at(i).notes];
+    let highest = |i: usize| (scale(i).len() - 1) as f32;
     let arrival = frames(vp, ARRIVAL_S);
     let movement = frames(vp, MOVEMENT_S);
     let last = vp.frame.count.saturating_sub(1);
@@ -61,6 +65,8 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params)
             return None;
         }
 
+        let (params, scale, highest) = (course.at(at), scale(at), highest(at));
+        let octaves = REGISTER_OCTAVES + REGISTER_PER_REACH * params.reach;
         // Inverted: an open vowel is the big, low end of the register.
         let register = ((1.0 - heard.open[vowel]) * octaves)
             .floor()
@@ -80,7 +86,7 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params)
 
     let mut events: Vec<Event> = Vec::new();
     let mut struck: Option<usize> = None;
-    for at in moments(vp, heard, highest, params) {
+    for at in moments(vp, heard, highest, course) {
         // Two reasons to strike the same note strike it once.
         if struck.is_some_and(|before| at - before < arrival) {
             continue;
@@ -94,12 +100,22 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params)
 }
 
 /// Every frame at which something would be struck, in order.
-fn moments(vp: &Voiceprint, heard: &Streams, highest: f32, params: &Params) -> Vec<usize> {
-    let dwell = frames(vp, params.settle);
-    let mut held = Held::at(heard.front.first().map_or(0.0, |front| front * highest));
+fn moments(
+    vp: &Voiceprint,
+    heard: &Streams,
+    highest: impl Fn(usize) -> f32,
+    course: &Course,
+) -> Vec<usize> {
+    let mut held = Held::at(heard.front.first().map_or(0.0, |front| front * highest(0)));
     let slid = heard.front.iter().enumerate().filter_map(|(i, front)| {
+        let params = course.at(i);
+        if i > 0 && highest(i) != highest(i - 1) {
+            // Among other notes, and no note struck for that.
+            held = Held::at(front * highest(i));
+        }
         let before = held.here();
-        (held.step(front * highest, params.hold, dwell) != before).then_some(i)
+        let dwell = frames(vp, params.settle);
+        (held.step(front * highest(i), params.hold, dwell) != before).then_some(i)
     });
     // Not around an onset: a vowel that jumped there is smoothed into a slide,
     // through every note between.

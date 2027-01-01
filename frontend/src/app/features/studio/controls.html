@@ -1,3 +1,6 @@
+@if (state.part().path) {
+  <p class="caption">The path moves these. What it leaves alone is still yours to turn.</p>
+}
 <div class="groups">
   @for (group of groups(); track group.group) {
     <section class="group">
@@ -7,12 +10,12 @@
         <p class="caption">The notes round an octave. The ticks are a piano's.</p>
       }
       @for (knob of group.main; track knob.name) {
-        <app-knob-row [knob]="knob" [value]="state.value(knob)" (turned)="state.turn(knob, $event)" />
+        <app-knob-row [knob]="knob" [value]="state.value(knob)" [goes]="state.goes(knob)" (turned)="state.turn(knob, $event)" />
       }
       @if (group.finer.length > 0) {
         @if (group.open) {
           @for (knob of group.finer; track knob.name) {
-            <app-knob-row [knob]="knob" [value]="state.value(knob)" (turned)="state.turn(knob, $event)" />
+            <app-knob-row [knob]="knob" [value]="state.value(knob)" [goes]="state.goes(knob)" (turned)="state.turn(knob, $event)" />
           }
         }
         <button

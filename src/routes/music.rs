@@ -116,8 +116,21 @@ pub struct Part {
     pub melody: Vec<Option<f32>>,
     /// How long once through it is, though the piece may end before it does.
     pub round_s: f32,
+    /// For each arrangement: how far through the recording it is, 0..1, every quarter of a
+    /// second. Empty where it goes by evenly.
+    #[serde(serialize_with = "ten_thousandths")]
+    pub through: Vec<Vec<f32>>,
     /// Gain that plays the recording itself as loud as the part.
     pub voice_gain: f32,
+}
+
+/// A tenth of a thousandth of a take is a few milliseconds.
+fn ten_thousandths<S: serde::Serializer>(all: &[Vec<f32>], out: S) -> Result<S::Ok, S::Error> {
+    let rounded = |v: &f32| (f64::from(*v) * 1e4).round() / 1e4;
+    out.collect_seq(
+        all.iter()
+            .map(|one| one.iter().map(rounded).collect::<Vec<f64>>()),
+    )
 }
 
 /// `GET /api/recordings/{id}/part` — this take as music, for the browser to perform; or
@@ -136,7 +149,7 @@ pub async fn part(
         let calibrated = app.voice(settings.calibration.as_deref())?;
         let voice = &calibrated.voice;
         let making = Making::of(&id, &settings, voice, &app.store)?;
-        let (take, own, plays) = match settings.over.first() {
+        let (take, own, played) = match settings.over.first() {
             Some(joined) => (&joined.take, &joined.part, making.joined(joined)?),
             None => (&id, &settings.first, making.first()),
         };
@@ -144,7 +157,8 @@ pub async fn part(
         let Params { notes, bind, .. } = own.knobs;
         Ok(Json(Part {
             duration_s: making.duration_s(),
-            plays,
+            plays: played.plays,
+            through: played.through,
             scale: bind_scale(&voice.tuning.scale(notes), bind)
                 .iter()
                 .map(|d| d.cents)
@@ -158,7 +172,7 @@ pub async fn part(
                 // Whole hertz show as steps in a low voice drawn large.
                 .map(|hz| hz.map(|hz| (hz * 10.0).round() / 10.0))
                 .collect(),
-            round_s: take.source.duration_s / own.knobs.pace,
+            round_s: played.round_s,
             voice_gain: loudness::gain_to_match(&take.rms_db),
         }))
     })

@@ -171,6 +171,11 @@ shaped, and a slider is heard as it moves.
   what the map leaves out. The page works the map out by itself (`sound-map.ts`), sixty
   times a second being too often to ask, and is held to the crate's by places and sounds
   that the crate writes down (`tests/map.json`).
+- **A finger can be written down.** Its way over the map, and when it was where, is a
+  path, and the part goes that way by itself from then on: that is how a piece gets a
+  beginning, a middle and an end. The path is a handful of stops in the settings, and the
+  backend makes the piece from it frame by frame (`course.rs`), so the file is the same as
+  what was heard. Somebody who goes on drawing makes the piece longer.
 - **Before is one tap from now.** What has been changed is compared with where it was
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.

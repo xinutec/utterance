@@ -71,6 +71,7 @@ describe("PartLook", () => {
     scale: [0],
     tonicHz: 120,
     melody: [],
+    through: [[]],
     voiceGain: 1,
   });
 

@@ -253,7 +253,8 @@ export class Stage {
           ];
           return rounds.flatMap((starts) => {
             const within = at - starts;
-            if (within < -after || within > look.part.roundS + before) return [];
+            const lasts = Math.max(look.part.roundS, look.part.plays.arrangements[plays]?.durationS ?? 0);
+            if (within < -after || within > lasts + before) return [];
             const round = look.round(plays);
             const there = presence * share(look);
             return round && there > 0 ? [{ look: round, at: within, presence: there }] : [];

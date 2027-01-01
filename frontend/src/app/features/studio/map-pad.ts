@@ -97,9 +97,24 @@ export class MapPad {
         lies: { right, up },
         colour: colourOf(which),
         shaped: which === this.state.selected(),
+        goes: this.state.settings().over[which - 1]?.path != null || (which === 0 && this.state.settings().path !== null),
         name: `${this.store.take(take)?.label ?? "A take"}: ${Math.round(right)}% bright, ${Math.round(up)}% lively`,
       };
     }),
+  );
+
+  /** The ways of the parts that have one. */
+  readonly ways = computed(() =>
+    this.state.paths().flatMap((path, which) =>
+      path
+        ? {
+            which,
+            shaped: which === this.state.selected(),
+            colour: colourOf(which),
+            points: path.map(({ place: [right, up] }) => `${100 * right},${100 * (1 - up)}`).join(" "),
+          }
+        : [],
+    ),
   );
 
   /** Where the part being shaped was before, for as long as it is somewhere else. */
@@ -107,7 +122,7 @@ export class MapPad {
     const which = this.state.selected();
     const before = parts(this.state.before())[which];
     const now = this.state.places()[which];
-    if (!before || !now) return null;
+    if (!before || !now || this.ways().some((way) => way.which === which)) return null;
     const then = this.state.placeOf(before);
     if (apart(then, now) < MOVED) return null;
     return { from: lies(then), to: lies(now), colour: colourOf(which), query: this.state.writeManner(before) };

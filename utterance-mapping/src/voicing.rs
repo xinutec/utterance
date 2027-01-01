@@ -2,7 +2,7 @@
 //! mappings so that they differ in harmony and in nothing else.
 
 use crate::params::Params;
-use crate::streams::{Streams, smooth};
+use crate::streams::{Streams, smooth_by};
 
 /// Quietest the texture falls, relative to its loudest moment: never silent, or it
 /// is a sequence of events again, but low enough to be a rest.
@@ -31,10 +31,14 @@ const GLIDE_SHARE: f32 = 0.2;
 
 /// Where each voice aims, in cents above the lowest.
 pub fn aims(voices: usize, octaves: f32) -> Vec<f32> {
+    (0..voices).map(|v| aim(v, voices, octaves)).collect()
+}
+
+/// Where one of so many aims. One beyond them goes on upward: it is silent, and about to
+/// join in or just gone.
+pub fn aim(v: usize, voices: usize, octaves: f32) -> f32 {
     let top = voices.saturating_sub(1).max(1) as f32;
-    (0..voices)
-        .map(|v| 1200.0 * octaves * (v as f32 / top).powf(CLOSING))
-        .collect()
+    1200.0 * octaves * (v as f32 / top).powf(CLOSING)
 }
 
 /// Give every voice a note of the chord, each in the octave nearest its aim, low
@@ -148,10 +152,17 @@ impl Held {
 
 /// Slide between the notes of a line instead of jumping, in cents.
 pub fn glide(cents: &[f32], hop_s: f32, params: &Params) -> Vec<f32> {
-    let window = (GLIDE_S + GLIDE_SHARE * params.smooth) / hop_s.max(f32::EPSILON);
+    glide_by(cents, hop_s, |_| params.smooth)
+}
+
+/// The same with the smoothing as it is at every frame.
+pub fn glide_by(cents: &[f32], hop_s: f32, smoothing: impl Fn(usize) -> f32) -> Vec<f32> {
     // Twice over half as long: it eases in and out.
-    let half = (window / 2.0).round() as usize;
-    smooth(&smooth(cents, half), half)
+    let half = |i: usize| {
+        let window = (GLIDE_S + GLIDE_SHARE * smoothing(i)) / hop_s.max(f32::EPSILON);
+        (window / 2.0).round() as usize
+    };
+    smooth_by(&smooth_by(cents, half), half)
 }
 
 /// How loud voice `v` is at frame `i`. The higher ones join in as the speaker gets

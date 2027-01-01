@@ -147,6 +147,16 @@ pub fn onsets(vp: &mut Voiceprint, frames: &[usize]) {
     vp.events.onset_times_s = frames.iter().map(|f| *f as f32 / SECOND as f32).collect();
 }
 
+/// Three seconds, a vowel to each, struck at the start of every one.
+pub fn three(vowels: [(f32, f32); 3]) -> Voiceprint {
+    let mut vp = take(3 * SECOND);
+    onsets(&mut vp, &[0, 100, 200]);
+    for (i, vowel) in vowels.into_iter().enumerate() {
+        say(&mut vp, i * 100..(i + 1) * 100, vowel);
+    }
+    vp
+}
+
 /// The vowel swept slowly across the speaker's whole space.
 pub fn swept(frames: usize) -> Voiceprint {
     let mut vp = take(frames);

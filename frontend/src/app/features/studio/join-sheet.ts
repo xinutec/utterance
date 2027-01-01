@@ -94,9 +94,10 @@ export class JoinSheet {
       return;
     }
     this.sent.set(true);
-    const round = this.player.roundS();
+    const began = this.from + sung.silenceS;
+    const duration = this.player.durationS();
     // Where in a round it began. The piece may have come round since the microphone opened.
-    const at = (((this.from + sung.silenceS) / round) % 1 + 1) % 1;
+    const at = this.player.rounds(((began % duration) + duration) % duration) % 1;
     this.store.upload(sung.wav, rightNow(), "material", (id) => {
       const take = this.store.take(id);
       if (take) this.done(take, Math.round(at * 1000) / 1000, "together");

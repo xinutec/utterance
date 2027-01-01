@@ -24,6 +24,8 @@ export class KnobRow {
   readonly value = input.required<number>();
   /** What to call a value, where the knob's own unit does not say it. */
   readonly words = input<(value: number) => string>();
+  /** Whether it moves by itself, and a hand cannot turn it. */
+  readonly goes = input(false);
   readonly turned = output<number>();
 
   readonly moved = computed(() => this.value() !== this.knob().default);

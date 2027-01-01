@@ -7,8 +7,8 @@
 use serde::{Deserialize, Serialize};
 use utterance_analysis::voiceprint::Voiceprint;
 
+use crate::course::Course;
 use crate::lattice::Lattice;
-use crate::params::Params;
 use crate::score::Score;
 use crate::streams::Streams;
 use crate::voice::Voice;
@@ -127,26 +127,39 @@ pub fn rivals(chosen: &[Mapping]) -> Option<(Mapping, Mapping)> {
 
 /// Everything a take sounds like through the mappings chosen, one of each material
 /// at most, with the speaker's own consonants.
-pub fn score(chosen: &[Mapping], vp: &Voiceprint, voice: &Voice, params: Params) -> Score {
-    let params = params.sane();
-    let heard = Streams::read(vp, voice, &params);
+///
+/// How high it is and how it is tuned do not change on the way, and the room is the same all
+/// through: it is where somebody is.
+pub fn score(
+    chosen: &[Mapping],
+    vp: &Voiceprint,
+    voice: &Voice,
+    course: impl Into<Course>,
+) -> Score {
+    let course = &course.into();
+    let heard = Streams::read(vp, voice, course);
     let mut score = Score {
         duration_s: vp.source.duration_s,
         palette: voice.palette.clone(),
         detune_cents: voice.detune_cents,
         field: None,
         events: Vec::new(),
-        noise: consonants::compose(vp, params.consonants),
-        space: params.space,
+        noise: consonants::compose(vp, |i| course.at(i).consonants),
+        space: course.mean().space,
     };
     for mapping in chosen {
         match mapping {
-            Mapping::Field => score.field = field::compose(vp, voice, &heard, &params),
-            Mapping::Tonnetz => score.field = tonnetz::compose(vp, voice, &heard, &params),
-            Mapping::Notes => score.events = notes::compose(vp, voice, &heard, &params),
+            Mapping::Field => score.field = field::compose(vp, voice, &heard, course),
+            Mapping::Tonnetz => score.field = tonnetz::compose(vp, voice, &heard, course),
+            Mapping::Notes => score.events = notes::compose(vp, voice, &heard, course),
         }
     }
-    at_pace(at_height(score, params.height), params.pace)
+    let score = at_height(score, course.at(0).height);
+    if course.is_steady() {
+        at_pace(score, course.at(0).pace)
+    } else {
+        in_time(score, course, vp.frame.hop_s)
+    }
 }
 
 /// The same piece, whole octaves higher or lower.
@@ -171,6 +184,28 @@ fn at_pace(mut score: Score, pace: f32) -> Score {
     }
     for event in &mut score.noise {
         event.start_s /= pace;
+    }
+    score
+}
+
+/// The same piece at a pace that changes.
+fn in_time(mut score: Score, course: &Course, hop_s: f32) -> Score {
+    let when = |second: f32| course.seconds(second / hop_s, hop_s);
+    score.duration_s = when(score.duration_s);
+    for event in &mut score.events {
+        event.start_s = when(event.start_s);
+    }
+    for event in &mut score.noise {
+        event.start_s = when(event.start_s);
+    }
+    if let Some(field) = &mut score.field {
+        // As close together as where it goes by fastest.
+        let step_s = hop_s / course.fastest();
+        let count = (score.duration_s / step_s).round().max(1.0) as usize;
+        let places: Vec<f32> = (0..count)
+            .map(|i| course.frame(i as f32 * step_s, hop_s))
+            .collect();
+        *field = field.read_at(&places, step_s);
     }
     score
 }

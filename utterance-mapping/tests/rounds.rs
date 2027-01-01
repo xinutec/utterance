@@ -1,10 +1,10 @@
 //! When the parts of a piece come round.
 
-use utterance_mapping::rounds::{Returns, Round, rounds};
+use utterance_mapping::rounds::{Clock, Returns, Round, rounds};
 
 /// Four rounds of ten seconds, and a part this long over them.
 fn over(own_s: f32, at: f32, returns: Returns) -> Vec<(f32, f32)> {
-    let all = rounds(own_s, 10.0, 4, at, returns);
+    let all = rounds(&Clock::even(10.0, 4), at, returns, |_| own_s);
     let tenths = |s: f32| (s * 10.0).round() / 10.0;
     all.iter()
         .map(|Round { start_s, lasts_s }| (tenths(*start_s), tenths(*lasts_s)))
@@ -69,6 +69,6 @@ fn a_part_can_join_in_a_later_round() {
 #[test]
 fn nothing_is_too_short_to_come_round() {
     for returns in [Returns::Together, Returns::Freely] {
-        assert!(rounds(0.0, 0.0, 0, -1.0, returns).len() < 100);
+        assert!(rounds(&Clock::even(0.0, 0), -1.0, returns, |_| 0.0).len() < 100);
     }
 }

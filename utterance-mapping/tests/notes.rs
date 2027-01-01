@@ -13,16 +13,6 @@ fn compose(vp: &Voiceprint, params: Params) -> Vec<Event> {
     alone(Mapping::Notes, vp, &voice(), params).events
 }
 
-/// Three seconds, a vowel to each, struck at the start of every one.
-fn three(vowels: [(f32, f32); 3]) -> Voiceprint {
-    let mut vp = take(3 * SECOND);
-    onsets(&mut vp, &[0, 100, 200]);
-    for (i, vowel) in vowels.into_iter().enumerate() {
-        say(&mut vp, i * 100..(i + 1) * 100, vowel);
-    }
-    vp
-}
-
 #[test]
 fn a_note_is_struck_at_every_onset() {
     let events = compose(&three([BACK, MIDDLE, FRONT]), direct());

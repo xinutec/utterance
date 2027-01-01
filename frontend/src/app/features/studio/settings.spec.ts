@@ -56,6 +56,7 @@ const BELLS: Joined = {
   take: "5eb839cf530b5bcb",
   mapping: ["notes"],
   knobs: { drift: 0.5 },
+  path: null,
   level: 0.7,
   muted: false,
   at: 0.25,
@@ -125,6 +126,10 @@ describe("parseSettings", () => {
       mapping: ["tonnetz"],
       calibration: "3c42eea98f207a41",
       knobs: { bind: 0, drift: 0.5 },
+      path: [
+        { when: 0, place: [0.25, 0.5] },
+        { when: 1, place: [0.75, 1] },
+      ],
       level: 0.8,
       muted: true,
       rounds: 6,

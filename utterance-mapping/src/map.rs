@@ -196,28 +196,56 @@ pub fn place(mappings: &[Mapping], params: &Params) -> Place {
 /// there are. Knobs that the map leaves alone are not among them, nor are those that do
 /// nothing here.
 pub fn sound(at: Place, mappings: &[Mapping], landmarks: &[Landmark]) -> Vec<(KnobName, f64)> {
+    Chart::of(mappings).sound(at, mappings, &marked(mappings, landmarks))
+}
+
+/// What [`sound`] says for these landmarks, for asking many times over.
+pub fn sounds<'a>(
+    mappings: &'a [Mapping],
+    landmarks: &[Landmark],
+) -> impl Fn(Place) -> Vec<(KnobName, f64)> + use<'a> {
+    let (chart, marks) = (Chart::of(mappings), marked(mappings, landmarks));
+    move |at| chart.sound(at, mappings, &marks)
+}
+
+/// The landmarks on the map that these mappings are on, each with its place.
+fn marked(mappings: &[Mapping], landmarks: &[Landmark]) -> Vec<(Standing, Place)> {
     let chart = Chart::of(mappings);
-    let mut blend = vec![0.0; mapped().count()];
-    let mut all = 0.0;
-    for landmark in landmarks {
-        if is_bells(&landmark.mappings) != chart.bells {
-            continue;
-        }
-        let there = standings(&landmark.params);
-        let place = chart.place(&there);
-        let away = (place[0] - at[0]).hypot(place[1] - at[1]).max(1e-4);
-        let near = away.powi(-NEARNESS);
-        all += near;
-        for (sum, up) in blend.iter_mut().zip(there) {
-            *sum += near * up;
-        }
-    }
-    for sum in &mut blend {
-        *sum /= f64::max(all, f64::MIN_POSITIVE);
-    }
-    mapped()
-        .zip(chart.carry(blend, at))
-        .filter(|(knob, _)| mappings.iter().any(|m| knob.reaches(*m)))
-        .map(|(knob, up)| (knob.name, value(knob, up)))
+    landmarks
+        .iter()
+        .filter(|landmark| is_bells(&landmark.mappings) == chart.bells)
+        .map(|landmark| {
+            let there = standings(&landmark.params);
+            let place = chart.place(&there);
+            (there, place)
+        })
         .collect()
+}
+
+impl Chart {
+    fn sound(
+        &self,
+        at: Place,
+        mappings: &[Mapping],
+        marks: &[(Standing, Place)],
+    ) -> Vec<(KnobName, f64)> {
+        let mut blend = vec![0.0; mapped().count()];
+        let mut all = 0.0;
+        for (there, place) in marks {
+            let away = (place[0] - at[0]).hypot(place[1] - at[1]).max(1e-4);
+            let near = away.powi(-NEARNESS);
+            all += near;
+            for (sum, up) in blend.iter_mut().zip(there) {
+                *sum += near * up;
+            }
+        }
+        for sum in &mut blend {
+            *sum /= f64::max(all, f64::MIN_POSITIVE);
+        }
+        mapped()
+            .zip(self.carry(blend, at))
+            .filter(|(knob, _)| mappings.iter().any(|m| knob.reaches(*m)))
+            .map(|(knob, up)| (knob.name, value(knob, up)))
+            .collect()
+    }
 }

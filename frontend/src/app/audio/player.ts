@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal } from "@angular/core";
 
 import { RecordingsApi } from "../recordings-api";
-import { type Music, type Playing, carriedOver, durationOf, inStep } from "./music";
+import { type Music, type Playing, carriedOver, durationOf, inStep, roundsAt } from "./music";
 import { Originals } from "./originals";
 import { Ensemble, type Hall, SAMPLE_RATE, type Voice, openHall } from "./performance";
 import { useAudioFor } from "./session";
@@ -128,6 +128,12 @@ export class Player {
     const at = Math.min(1, Math.max(0, share)) * this.durationS();
     this.at.set(at);
     if (this.playing()) this.perform(at, TOUCH_S);
+  }
+
+  /** How many rounds of the first part have gone by, parts of one included, after so many seconds. */
+  rounds(seconds = this.now()): number {
+    const music = this.loaded();
+    return music ? roundsAt(music, seconds) : 0;
   }
 
   /** Whether the piece came round by itself since it was last begun somewhere. */

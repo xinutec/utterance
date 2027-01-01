@@ -23,6 +23,11 @@ melody: Array<number | null>,
  */
 roundS: number, 
 /**
+ * For each arrangement: how far through the recording it is, 0..1, every quarter of a
+ * second. Empty where it goes by evenly.
+ */
+through: Array<Array<number>>, 
+/**
  * Gain that plays the recording itself as loud as the part.
  */
 voiceGain: number, };

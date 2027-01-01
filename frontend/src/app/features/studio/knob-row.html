@@ -2,7 +2,7 @@
   <button type="button" class="label" [attr.aria-expanded]="open()" (click)="open.set(!open())">
     {{ knob().label }}
   </button>
-  @if (moved()) {
+  @if (moved() && !goes()) {
     <button matIconButton type="button" class="reset" [attr.aria-label]="'Put ' + knob().label + ' back'" (click)="turned.emit(knob().default)">
       <mat-icon>undo</mat-icon>
     </button>
@@ -10,7 +10,7 @@
 </div>
 
 <div class="track">
-  <mat-slider discrete [min]="knob().min" [max]="knob().max" [step]="knob().step" [displayWith]="inWords()">
+  <mat-slider discrete [disabled]="goes()" [min]="knob().min" [max]="knob().max" [step]="knob().step" [displayWith]="inWords()">
     <input
       matSliderThumb
       [attr.aria-label]="knob().label"
@@ -20,7 +20,7 @@
       (valueChange)="turned.emit($event)"
     />
   </mat-slider>
-  @if (moved()) {
+  @if (moved() && !goes()) {
     <!-- Where it starts, so that a hand can find its way back by eye. -->
     <span class="start" [style.--at]="start()" aria-hidden="true"></span>
   }

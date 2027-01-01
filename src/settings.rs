@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use url::form_urlencoded::{self, Serializer};
 use utterance_mapping::mapping::{self, Mapping};
 use utterance_mapping::params::{KNOBS, KnobQuery, Params};
+use utterance_mapping::path::Path;
 use utterance_mapping::rounds::Returns;
 
 use crate::error::AppError;
@@ -37,6 +38,8 @@ pub struct Settings {
 pub struct Part {
     pub mappings: Vec<Mapping>,
     pub knobs: Params,
+    /// The way it goes over the map as the piece goes by, if it does not stay where it is.
+    pub path: Option<Path>,
     /// How loud against the other parts, 0..1.
     pub level: f32,
     pub muted: bool,
@@ -67,6 +70,7 @@ struct Said {
     level: Option<f32>,
     #[serde(default)]
     muted: bool,
+    path: Option<String>,
 }
 
 /// One of the things a query string says.
@@ -155,7 +159,9 @@ impl Part {
                 one.makes().name()
             )));
         }
+        let path = said_too.path.as_deref().map(str::parse).transpose();
         Ok(Self {
+            path: path.map_err(AppError::BadRequest)?,
             mappings,
             knobs: said::<KnobQuery>(query)?.params(),
             level: said_too.level.unwrap_or(1.0).clamp(0.0, 1.0),
@@ -168,6 +174,9 @@ impl Part {
         query.append_pair("mapping", &mappings.join(","));
         for knob in KNOBS {
             query.append_pair(knob.name.name(), &self.knobs.get(knob.name).to_string());
+        }
+        if let Some(path) = &self.path {
+            query.append_pair("path", &path.to_string());
         }
         if self.level < 1.0 {
             query.append_pair("level", &self.level.to_string());

@@ -6,7 +6,7 @@
 use utterance_analysis::stats::quantile;
 use utterance_analysis::voiceprint::Voiceprint;
 
-use crate::params::Params;
+use crate::course::Course;
 use crate::voice::Voice;
 
 /// Frames the pitch drift is averaged over: two seconds, so what survives is
@@ -56,23 +56,23 @@ pub struct Streams {
     pub level: Vec<f32>,
     /// How fast the spectrum is changing, 0..1 against the take's own busiest.
     pub stir: Vec<f32>,
-    /// Amplitude of the tone that is breath, with `air` applied ([`breath`]).
+    /// Amplitude of the tone that is breath, with `air` applied.
     pub breath: Vec<f32>,
 }
 
 impl Streams {
-    /// Read `vp` as this speaker's voice.
-    pub fn read(vp: &Voiceprint, voice: &Voice, params: &Params) -> Self {
-        let extra = frames(vp, params.smooth);
-        let unit = |values: &[f32], window| -> Vec<f32> {
-            smooth(values, window + extra)
+    /// Read `vp` as this speaker's voice, with the settings as they go.
+    pub fn read(vp: &Voiceprint, voice: &Voice, course: &Course) -> Self {
+        let extra = |i: usize| frames(vp, course.at(i).smooth);
+        let unit = |values: &[f32], window: usize| -> Vec<f32> {
+            smooth_by(values, |i| window + extra(i))
                 .into_iter()
                 .map(|v| v.clamp(0.0, 1.0))
                 .collect()
         };
         let (open, front) = vowel(vp, voice);
         Self {
-            drift_octaves: smooth(&filled(&vp.pitch.hz), DRIFT_FRAMES + extra)
+            drift_octaves: smooth_by(&filled(&vp.pitch.hz), |i| DRIFT_FRAMES + extra(i))
                 .into_iter()
                 .map(|hz| (hz / voice.tonic_hz).max(0.01).log2())
                 .collect(),
@@ -84,15 +84,19 @@ impl Streams {
                 .collect(),
             colour: unit(&brightness(vp, voice), ROOT_FRAMES)
                 .into_iter()
-                .map(|c| {
+                .enumerate()
+                .map(|(i, c)| {
                     // Toward one end of the speaker's range, not past it.
-                    let end = if params.tone > 0.0 { 1.0 } else { 0.0 };
-                    c + (end - c) * params.tone.abs()
+                    let tone = course.at(i).tone;
+                    let end = if tone > 0.0 { 1.0 } else { 0.0 };
+                    c + (end - c) * tone.abs()
                 })
                 .collect(),
             level: unit(&level(vp), LEVEL_FRAMES),
             stir: unit(&stir(vp), LEVEL_FRAMES),
-            breath: smooth(&breath(vp, params.air), LEVEL_FRAMES + extra),
+            breath: smooth_by(&breath(vp, |i| course.at(i).air), |i| {
+                LEVEL_FRAMES + extra(i)
+            }),
         }
     }
 }
@@ -214,7 +218,7 @@ fn breath_from(aperiodicity: f32) -> f32 {
 /// the consonants and pauses and next to none in a vowel; `air` adds the high
 /// band's, where a breathy vowel shows. Each frame takes the more breathy of the
 /// two, so `air` can only add breath.
-pub fn breath(vp: &Voiceprint, air: f32) -> Vec<f32> {
+fn breath(vp: &Voiceprint, air: impl Fn(usize) -> f32) -> Vec<f32> {
     // Carried across unvoiced gaps, from none: a take that opens on a consonant
     // has no vowel to borrow breath from yet.
     let mut last = 0.0f32;
@@ -224,7 +228,7 @@ pub fn breath(vp: &Voiceprint, air: f32) -> Vec<f32> {
                 last = *a;
             }
             let whole = vp.pitch.aperiodicity.get(i).copied().unwrap_or_default();
-            breath_from(whole).max(air * breath_from(last))
+            breath_from(whole).max(air(i) * breath_from(last))
         })
         .collect()
 }
@@ -235,6 +239,11 @@ pub fn smooth(values: &[f32], window: usize) -> Vec<f32> {
     if values.is_empty() || window <= 1 {
         return values.to_vec();
     }
+    smooth_by(values, |_| window)
+}
+
+/// The same with a window of its own at every frame.
+pub fn smooth_by(values: &[f32], window: impl Fn(usize) -> usize) -> Vec<f32> {
     // Running sums, so a window of seconds costs no more than one of frames; in
     // f64, so what is taken back out is what went in.
     let mut sums = Vec::with_capacity(values.len() + 1);
@@ -244,9 +253,9 @@ pub fn smooth(values: &[f32], window: usize) -> Vec<f32> {
         sum += f64::from(*v);
         sums.push(sum);
     }
-    let half = window / 2;
     (0..values.len())
         .map(|i| {
+            let half = window(i) / 2;
             let lo = i.saturating_sub(half);
             let hi = (i + half + 1).min(values.len());
             ((sums[hi] - sums[lo]) / (hi - lo) as f64) as f32

@@ -33,6 +33,11 @@
         <circle r="9" [attr.cx]="was.from.right + '%'" [attr.cy]="100 - was.from.up + '%'" />
       </svg>
     }
+    @for (path of ways(); track path.which) {
+      <svg class="path" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" [class.shaped]="path.shaped" [style.color]="path.colour">
+        <polyline [attr.points]="path.points" />
+      </svg>
+    }
     @for (mark of marks(); track mark.name; let i = $index) {
       <button
         type="button"
@@ -54,6 +59,7 @@
         class="dot"
         [class.shaped]="dot.shaped"
         [class.held]="held()?.which === dot.which"
+        [class.goes]="dot.goes"
         [style.--part]="dot.colour"
         [style.left.%]="dot.lies.right"
         [style.bottom.%]="dot.lies.up"

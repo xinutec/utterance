@@ -163,7 +163,8 @@ In rough order of how much each unlocks.
   timescales — level, articulation, prosodic drift — and the longest is two seconds. A
   piece has a shape across its whole length, and what gives it one here is several takes:
   parts of different lengths that come round and line up differently each time. That is a
-  form of its own and none of the speaker's.
+  form of its own and none of the speaker's. The other is a path over the map, which is
+  the shape somebody gives it with a finger, and none of the speaker's either.
 
   **Recurrence was the unblocked route to a harmonic plan, and the probe refused
   it** (`src/bin/form.rs`). Every other route ends behind syllables somebody
@@ -348,6 +349,21 @@ daily work.
   would be simpler, and would leave ten sliders to find by hand. Nor are they whatever
   two directions fit best: nobody could say what those are. Dark to bright and still to
   lively are close to the best two and have names.
+
+- **What changes on the way changes at every frame, pace included.** Making a few pieces
+  and fading from one to the next would be simpler, and would have two harmonies sound at
+  once at every change. So each frame is read with settings of its own, the way a slider
+  under a finger sounds, and when a moment comes is the sum of the paces before it. What
+  does not go along: the tuning and the height, which the map leaves alone, and the room,
+  which is one for every round.
+
+- **When a path is where is counted in rounds of the first part, and not in seconds.** Its
+  pace may change on the way, so that seconds would depend on the path itself; and a piece
+  made longer takes its path along.
+
+- **A path is instead of a hand.** The sliders it moves show where they are and cannot be
+  turned, since the next moment would undo it. Touching the map ends it, one step from
+  coming back.
 
 - **A comparison is a link.** A comparison is this project's unit of evidence and
   there are two listeners in two places: passed on as instructions, they hear two

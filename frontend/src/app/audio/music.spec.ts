@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Arrangement, Part } from "../models";
-import { type Music, carriedOver, inStep, roundAt } from "./music";
+import { type Music, carriedOver, inStep, roundAt, roundsAt, throughAt } from "./music";
 
 const lasting = (durationS: number): Arrangement => ({
   durationS,
@@ -25,11 +25,12 @@ const part = (roundS: number, durationS: number, starts: readonly number[]): Par
   scale: [],
   tonicHz: 100,
   melody: [],
+  through: [[]],
   voiceGain: 1,
 });
 
 const music = (roundS: number, rounds: number): Music => [
-  { part: part(roundS, roundS * rounds, [0]), take: "a", gain: 1 },
+  { part: part(roundS, roundS * rounds, Array.from({ length: rounds }, (_, i) => i * roundS)), take: "a", gain: 1 },
 ];
 
 describe("roundAt", () => {
@@ -60,6 +61,47 @@ describe("carriedOver", () => {
 
   it("begins where nothing was played before", () => {
     expect(carriedOver(null, music(20, 1), 0)).toBe(0);
+  });
+});
+
+/** Two rounds on a path: four seconds, slow and then quick, and two that go by evenly. */
+const going: Music = [
+  {
+    part: {
+      ...part(3, 6, []),
+      plays: { arrangements: [lasting(4), lasting(2)], rounds: [{ startS: 0, plays: 0 }, { startS: 4, plays: 1 }] },
+      through: [
+        Array.from({ length: 17 }, (_, i) => (i <= 12 ? i / 48 : 0.25 + (0.75 * (i - 12)) / 4)),
+        Array.from({ length: 9 }, (_, i) => i / 8),
+      ],
+    },
+    take: "a",
+    gain: 1,
+  },
+];
+
+describe("a part on a path", () => {
+  it("is as far through its take as the backend says", () => {
+    expect(throughAt(going[0].part, 0, 3)).toBeCloseTo(0.25);
+    expect(throughAt(going[0].part, 0, 3.5)).toBeCloseTo(0.625);
+    expect(throughAt(going[0].part, 1, 1)).toBeCloseTo(0.5);
+    expect(throughAt(going[0].part, 1, 9)).toBe(1);
+  });
+
+  it("counts its rounds by that", () => {
+    for (const [at, rounds] of [[0, 0], [3, 0.25], [3.5, 0.625], [4, 1], [5, 1.5], [6, 2]] as const)
+      expect(roundsAt(going, at)).toBeCloseTo(rounds);
+  });
+
+  it("is carried over to the same place in the music, there and back", () => {
+    expect(carriedOver(going, music(10, 2), 3.5)).toBeCloseTo(6.25);
+    expect(carriedOver(music(10, 2), going, 6.25)).toBeCloseTo(3.5);
+    expect(carriedOver(music(10, 2), going, 15)).toBeCloseTo(5);
+  });
+
+  it("is in step with itself only", () => {
+    expect(inStep(going, going)).toBe(true);
+    expect(inStep(going, music(3, 2))).toBe(false);
   });
 });
 

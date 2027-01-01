@@ -11,6 +11,11 @@ fn hz(cents: f32) -> f32 {
     TONIC * 2f32.powf(cents / 1200.0)
 }
 
+/// What a score is to one over it that comes round as often.
+fn ground(score: &Score) -> Option<Ground> {
+    Ground::of(&[(0.0, score)], score.duration_s)
+}
+
 /// The place in the octave, in cents above the tonic.
 fn class(hz: f32) -> f32 {
     (1200.0 * (hz / TONIC).log2()).rem_euclid(1200.0)
@@ -72,7 +77,7 @@ const FOURTH: [f32; 3] = [498.0, 884.0, 1200.0];
 #[test]
 fn every_note_is_one_of_the_chord_sounding_at_that_moment() {
     let below = chords(&[(2.0, &MAJOR), (2.0, &FOURTH)]);
-    let ground = Ground::of(&below).expect("notes");
+    let ground = ground(&below).expect("notes");
     let notes: Vec<(f32, f32)> = (0..40).map(|i| (i as f32 * 0.1, i as f32 * 37.0)).collect();
     let bells = over(melody(4.0, &notes), &ground, 0.0, &Params::default());
     for bell in &bells.events {
@@ -89,7 +94,7 @@ fn every_note_is_one_of_the_chord_sounding_at_that_moment() {
 #[test]
 fn a_part_keeps_its_own_movement() {
     // A line that climbs two octaves still climbs, by the notes there are.
-    let ground = Ground::of(&chords(&[(4.0, &MAJOR)])).expect("notes");
+    let ground = ground(&chords(&[(4.0, &MAJOR)])).expect("notes");
     let climbing: Vec<(f32, f32)> = (0..24)
         .map(|i| (i as f32 / 8.0, i as f32 * 100.0))
         .collect();
@@ -103,7 +108,7 @@ fn a_part_keeps_its_own_movement() {
 
 #[test]
 fn a_texture_changes_chord_with_the_part_below() {
-    let ground = Ground::of(&chords(&[(2.0, &MAJOR), (2.0, &FOURTH)])).expect("notes");
+    let ground = ground(&chords(&[(2.0, &MAJOR), (2.0, &FOURTH)])).expect("notes");
     let own = chords(&[(4.0, &[1250.0, 1700.0, 2300.0])]);
     let field = over(own, &ground, 0.0, &Params::default())
         .field
@@ -119,7 +124,7 @@ fn a_texture_changes_chord_with_the_part_below() {
 
 #[test]
 fn voices_take_different_notes_while_there_are_any_near() {
-    let ground = Ground::of(&chords(&[(1.0, &MAJOR)])).expect("notes");
+    let ground = ground(&chords(&[(1.0, &MAJOR)])).expect("notes");
     let close = chords(&[(1.0, &[360.0, 400.0])]);
     let field = over(close, &ground, 0.0, &Params::default())
         .field
@@ -144,7 +149,7 @@ fn voices_take_different_notes_while_there_are_any_near() {
 #[test]
 fn a_voice_between_two_notes_does_not_tremble() {
     // Just about halfway between two notes of the chord, a little to either side in turn.
-    let ground = Ground::of(&chords(&[(2.0, &MAJOR)])).expect("notes");
+    let ground = ground(&chords(&[(2.0, &MAJOR)])).expect("notes");
     let mut own = chords(&[(2.0, &[193.0])]);
     for (i, hz) in own.field.as_mut().expect("a texture").voices[0]
         .iter_mut()
@@ -165,7 +170,7 @@ fn a_voice_between_two_notes_does_not_tremble() {
 
 #[test]
 fn a_part_that_joins_later_hears_the_chord_there() {
-    let ground = Ground::of(&chords(&[(2.0, &MAJOR), (2.0, &FOURTH)])).expect("notes");
+    let ground = ground(&chords(&[(2.0, &MAJOR), (2.0, &FOURTH)])).expect("notes");
     let one = |from_s: f32| {
         let bells = over(
             melody(1.0, &[(0.0, 450.0)]),
@@ -190,7 +195,7 @@ fn a_part_that_joins_later_hears_the_chord_there() {
 #[test]
 fn a_melody_is_a_chord_of_its_last_notes() {
     let below = melody(4.0, &[(0.0, 0.0), (1.0, 386.0), (2.0, 386.0), (3.0, 702.0)]);
-    let ground = Ground::of(&below).expect("notes");
+    let ground = ground(&below).expect("notes");
     let texture = chords(&[(4.0, &[0.0, 300.0, 600.0])]);
     let field = over(texture, &ground, 0.0, &Params::default())
         .field
@@ -211,5 +216,5 @@ fn there_is_no_playing_over_silence() {
         field: None,
         ..chords(&[(1.0, &[0.0])])
     };
-    assert!(Ground::of(&silent).is_none());
+    assert!(ground(&silent).is_none());
 }

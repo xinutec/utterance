@@ -395,3 +395,79 @@ async fn a_part_more_is_something_to_hear() {
     let noticed = app.get(&path).await.worked();
     assert_eq!(noticed["verdict"], "clear", "{noticed}");
 }
+
+/// The numbers under `key` in every one of some values.
+fn numbers(values: &[Value], key: &str) -> Vec<f64> {
+    values.iter().map(|v| v[key].as_f64().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn a_part_with_a_path_plays_every_round_another_way_and_without_a_gap() {
+    let (app, id) = TestApp::singing().await;
+    let asked = "mapping=field&rounds=3&path=0.100.100_1000.900.950";
+    let part = app
+        .get(&format!("/api/recordings/{id}/part?{asked}"))
+        .await
+        .worked();
+    let (plays, through) = (&part["plays"], array(&part, "through"));
+    let (rounds, arrangements) = (array(plays, "rounds"), array(plays, "arrangements"));
+    assert_eq!((rounds.len(), arrangements.len(), through.len()), (3, 3, 3));
+    let (starts, lasts) = (
+        numbers(rounds, "startS"),
+        numbers(arrangements, "durationS"),
+    );
+    // Livelier is quicker, so each is over sooner than the last.
+    assert!(lasts.is_sorted_by(|a, b| a > b), "{lasts:?}");
+    let whole = part["durationS"].as_f64().unwrap();
+    let ends = starts[1..].iter().chain([&whole]);
+    for ((start, lasts), end) in starts.iter().zip(&lasts).zip(ends) {
+        assert!((start + lasts - end).abs() < 0.02, "{starts:?} {lasts:?}");
+    }
+    assert!((part["roundS"].as_f64().unwrap() - whole / 3.0).abs() < 0.01);
+    for (looks, lasts) in through.iter().zip(&lasts) {
+        let looks = looks.as_array().unwrap().iter();
+        let looks: Vec<f64> = looks.map(|v| v.as_f64().unwrap()).collect();
+        assert!(looks.is_sorted() && looks[0] == 0.0 && looks[looks.len() - 1] > 0.99);
+        assert!((looks.len() as f64 * 0.25 - lasts).abs() < 0.6);
+    }
+}
+
+#[tokio::test]
+async fn a_part_with_a_path_goes_over_one_without_and_the_other_way_about() {
+    let (app, id) = TestApp::singing().await;
+    let path = "&path=0.100.100_1000.900.900";
+    let asked = |first: &str, over: &str| {
+        let over = format!("take={id}&returns=freely&mapping=notes{over}");
+        let over: String = url::form_urlencoded::byte_serialize(over.as_bytes()).collect();
+        format!("/api/recordings/{id}/part?mapping=tonnetz&rounds=3{first}&part={over}")
+    };
+    for asked in [asked("", path), asked(path, "")] {
+        let part = app.get(&asked).await.worked();
+        let plays = &part["plays"];
+        let starts = numbers(array(plays, "rounds"), "startS");
+        assert!(
+            starts.len() > 1 && starts.is_sorted_by(|a, b| a < b),
+            "{starts:?}"
+        );
+        assert!(starts[starts.len() - 1] < part["durationS"].as_f64().unwrap());
+        // Each meets the first somewhere else, or is itself another.
+        assert!(array(plays, "arrangements").len() > 1);
+        assert!(sings(&part));
+    }
+}
+
+#[tokio::test]
+async fn a_path_is_kept_and_nonsense_for_one_is_refused() {
+    let (app, id) = TestApp::singing().await;
+    let path = "path=0.100.100_1000.900.900";
+    let body = serde_json::json!({ "name": "A way", "settings": format!("mapping=field&{path}") });
+    let kept = app
+        .say("POST", &format!("/api/recordings/{id}/kept"), body)
+        .await
+        .worked();
+    assert!(kept[0]["settings"].as_str().unwrap().contains(path));
+    let reply = app
+        .get(&format!("/api/recordings/{id}/part?path=sideways"))
+        .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+}

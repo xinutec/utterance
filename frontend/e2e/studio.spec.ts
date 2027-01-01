@@ -430,6 +430,75 @@ test.describe("the map", () => {
     await expect.poll(() => new URL(page.url()).searchParams.get("pace")).toBe(slow);
   });
 
+  test("a path that is drawn is how it goes from then on, until it is to stay", async ({ page }, testInfo) => {
+    await page.goto(`${STUDIO}?mapping=tonnetz&voices=7&pace=2`);
+    await expect(length(page)).toHaveText("/ 0:12");
+    await page.getByRole("button", { name: "Draw a path" }).click();
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    const own = page.locator("app-map-pad .dot");
+    await own.hover();
+    const map = await page.locator("app-map-pad .places").boundingBox();
+    if (!map) throw new Error("there is no map");
+    await page.mouse.down();
+    for (let i = 0; i <= 20; i++) {
+      await page.mouse.move(map.x + map.width * (0.1 + 0.04 * i), map.y + map.height * (0.9 - 0.04 * i));
+      await page.waitForTimeout(60);
+    }
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+
+    const path = (): string => new URL(page.url()).searchParams.get("path") ?? "";
+    await expect.poll(path).toMatch(/^0\.\d+\.\d+_.*\.900\.900$/);
+    expect(path().split("_").length).toBeLessThan(20);
+    // Made from what there was before, and one step away from it.
+    expect(new URL(page.url()).searchParams.get("voices")).toBe("7");
+    await expect(page.locator("app-map-pad .path polyline")).toHaveCount(1);
+    await expectCleanLayout(page, testInfo);
+    // The dot and the sliders go along by themselves, and the ones that do are nobody's to turn.
+    const [place, tone] = [() => own.getAttribute("aria-label"), () => knob(page, "Brightness").inputValue()];
+    const clock = page.getByRole("slider", { name: "Place in the piece" });
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await clock.fill("900");
+    await expect.poll(place).toMatch(/90% bright, 90% lively/);
+    const end = await tone();
+    await clock.fill("0");
+    await expect.poll(place).not.toMatch(/90% bright, 90% lively/);
+    await expect.poll(tone).not.toBe(end);
+    await expect(knob(page, "Brightness")).toBeDisabled();
+    await expect(knob(page, "Tuning")).toBeEnabled();
+
+    await page.reload();
+    await expect(page.locator("app-map-pad .path polyline")).toHaveCount(1);
+    await page.getByRole("button", { name: "Stay here" }).click();
+    await expect.poll(path).toBe("");
+    await expect(knob(page, "Brightness")).toBeEnabled();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(path).not.toBe("");
+  });
+
+  test("somebody who goes on drawing makes the piece longer", async ({ page }) => {
+    await page.goto(`${STUDIO}?mapping=tonnetz&pace=2`);
+    await page.getByRole("button", { name: "Draw a path" }).click();
+    const own = page.locator("app-map-pad .dot");
+    await pull(own, [0.3, 0.9]);
+    await page.getByRole("slider", { name: "Place in the piece" }).fill("930");
+    // Once round, and a bit of the next.
+    await expect(page.locator("app-transport .clock")).toHaveText(/0:0[2-6] \//, { timeout: 15_000 });
+    await pull(own, [0.9, 0.3]);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("rounds")).toBe("2");
+    await expect(knob(page, "Length")).toHaveValue("2");
+  });
+
+  test("a path that went nowhere is none", async ({ page }) => {
+    await page.goto(STUDIO);
+    await page.getByRole("button", { name: "Draw a path" }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Draw a path" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+    await expectSettings(page, "?mapping=tonnetz&voices=7");
+  });
+
   test("a slider moves the dot", async ({ page }) => {
     await page.goto(STUDIO);
     const place = async (): Promise<string> => (await dot(page, TAKE.label).getAttribute("aria-label")) ?? "";

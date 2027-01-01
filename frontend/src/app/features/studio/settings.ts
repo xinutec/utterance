@@ -4,6 +4,7 @@
  */
 
 import type { Knob, KnobName, Mapping, MappingChoice, Returns } from "../../models";
+import { type Path, readPath, writePath } from "./path";
 
 /** What a mood sets, and a hand at the sliders: which mappings, and where every knob is. */
 export interface Manner {
@@ -18,6 +19,8 @@ export interface Manner {
 
 /** How one take is played among others. */
 export interface PartSettings extends Manner {
+  /** The way it goes over the map, if its sound does not stay where it is. */
+  readonly path: Path | null;
   /** How loud against the other parts, 0..1. */
   readonly level: number;
   readonly muted: boolean;
@@ -44,6 +47,7 @@ export interface Settings extends PartSettings {
 export const INITIAL_SETTINGS: Settings = {
   mapping: ["field"],
   knobs: {},
+  path: null,
   level: 1,
   muted: false,
   calibration: null,
@@ -90,6 +94,7 @@ function write(query: URLSearchParams, part: PartSettings, knobs: readonly Knob[
     const value = part.knobs[knob.name];
     if (value !== undefined) query.set(knob.name, String(value));
   }
+  if (part.path) query.set("path", writePath(part.path));
   if (part.level < 1) query.set("level", String(part.level));
   if (part.muted) query.set("muted", "true");
 }
@@ -142,6 +147,7 @@ function read(params: URLSearchParams, knobs: readonly Knob[], offered: readonly
   return {
     mapping: mapping.length > 0 ? mapping : INITIAL_SETTINGS.mapping,
     knobs: chosen,
+    path: readPath(params.get("path")),
     level: number(params, "level", 0, 1, 1),
     muted: params.get("muted") === "true",
   };

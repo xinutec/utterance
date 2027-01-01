@@ -171,6 +171,7 @@ export function part(settings: URLSearchParams): Part {
   const own = nested === null ? settings : new URLSearchParams(nested);
   const firstS = FIRST_S / Number(settings.get("pace") ?? 1);
   const roundS = nested === null ? firstS : OTHER_S / Number(own.get("pace") ?? 1);
+  const goes = own.has("path");
   const durationS = firstS * Number(settings.get("rounds") ?? 1);
   const everyS = own.get("returns") === "freely" ? roundS : firstS * Math.ceil(roundS / firstS);
   const joinsS = firstS * Number(own.get("at") ?? 0);
@@ -179,9 +180,13 @@ export function part(settings: URLSearchParams): Part {
     durationS,
     roundS,
     plays: {
-      arrangements: [arrangement(own, roundS)],
-      rounds: Array.from({ length: times }, (_, i) => ({ startS: joinsS + i * everyS, plays: 0 })),
+      // On a path every round is another, though here they sound the same.
+      arrangements: Array.from({ length: goes ? times : 1 }, () => arrangement(own, roundS)),
+      rounds: Array.from({ length: times }, (_, i) => ({ startS: joinsS + i * everyS, plays: goes ? i : 0 })),
     },
+    through: Array.from({ length: goes ? times : 1 }, () =>
+      goes ? Array.from({ length: Math.ceil(4 * roundS) + 1 }, (_, i) => Math.min(1, i / (4 * roundS))) : [],
+    ),
     scale: [0, 316, 386, 582, 702, 884],
     tonicHz: 119.7,
     melody: Array.from({ length: 600 }, (_, i) => (i % 50 < 35 ? Math.round(140 + 30 * Math.sin(i / 20)) : null)),

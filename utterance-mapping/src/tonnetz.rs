@@ -14,12 +14,13 @@
 
 use utterance_analysis::voiceprint::Voiceprint;
 
+use crate::course::Course;
 use crate::lattice::{Lattice, Triangle, Walk};
 use crate::params::{Params, bind_cents};
 use crate::score::Field;
 use crate::streams::{Streams, frames};
 use crate::voice::Voice;
-use crate::voicing::{aims, gain, glide, lay};
+use crate::voicing::{aim, aims, gain, glide_by, lay};
 
 /// Cells of lattice a vowel crosses at `reach = 1`: a handful of chords from one
 /// extreme to the other, rather than one or dozens.
@@ -44,29 +45,31 @@ fn chord_size(params: &Params) -> usize {
 /// the chord so `src/bin/dwell.rs` measures the real thing. `None` exactly where
 /// [`compose`] is.
 pub fn harmonic_path(vp: &Voiceprint, voice: &Voice, params: Params) -> Option<Vec<Triangle>> {
-    let params = params.sane();
+    let course = Course::steady(params);
     // A plane-less voice's reason is reported by the route.
     Lattice::from_tuning(&voice.tuning).ok()?;
-    walk(vp, &Streams::read(vp, voice, &params), &params)
+    walk(vp, &Streams::read(vp, voice, &course), &course)
 }
 
 /// The walk the vowel takes across the lattice, one triangle per frame, or `None`
 /// for a take with no frames.
-fn walk(vp: &Voiceprint, heard: &Streams, params: &Params) -> Option<Vec<Triangle>> {
+fn walk(vp: &Voiceprint, heard: &Streams, course: &Course) -> Option<Vec<Triangle>> {
     // Stateful — holding a chord means remembering it — and still deterministic.
-    let span = CELLS_PER_REACH * params.reach;
-    let position = |i: usize| ((heard.front[i] - 0.5) * span, (heard.open[i] - 0.5) * span);
+    let position = |i: usize| {
+        let span = CELLS_PER_REACH * course.at(i).reach;
+        ((heard.front[i] - 0.5) * span, (heard.open[i] - 0.5) * span)
+    };
     if vp.frame.count == 0 {
         return None;
     }
     let (x0, y0) = position(0);
     let mut walk = Walk::start(x0, y0);
-    let dwell = frames(vp, params.settle);
     Some(
         (0..vp.frame.count)
             .map(|i| {
                 let (x, y) = position(i);
-                walk.step(x, y, params.hold, dwell)
+                let params = course.at(i);
+                walk.step(x, y, params.hold, frames(vp, params.settle))
             })
             .collect(),
     )
@@ -74,13 +77,12 @@ fn walk(vp: &Voiceprint, heard: &Streams, params: &Params) -> Option<Vec<Triangl
 
 /// The lattice field, or `None` when the voice spans no plane
 /// ([`Lattice::from_tuning`]) or the take has nothing in it.
-pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params) -> Option<Field> {
+pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, course: &Course) -> Option<Field> {
     let lattice = Lattice::from_tuning(&voice.tuning).ok()?;
-    let path = walk(vp, heard, params)?;
-    let aims = aims(params.voices, params.spread);
-    let top = params.voices.saturating_sub(1).max(1) as f32;
+    let path = walk(vp, heard, course)?;
+    let count = course.most_voices();
 
-    let voiced = |here: &Triangle| {
+    let voiced = |here: &Triangle, params: &Params| {
         // Bound here, on the note that sounds: each moves at most a quarter tone
         // and the chord is untouched.
         let chord: Vec<f32> = here
@@ -88,13 +90,22 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params)
             .into_iter()
             .map(|(x, y)| bind_cents(lattice.pitch_class(x, y), params.bind))
             .collect();
-        lay(&aims, &chord)
+        let mut laid = lay(&aims(params.voices, params.spread), &chord);
+        // Whoever is silent keeps above the rest, at the distance it aims for.
+        let aim = |v: usize| aim(v, params.voices, params.spread);
+        let top = laid.last().copied().unwrap_or_default();
+        let above = (laid.len()..count).map(|v| top + aim(v) - aim(params.voices.max(1) - 1));
+        laid.extend(above.collect::<Vec<f32>>());
+        laid
     };
+    // What a chord depends on besides where the mouth is.
+    let laying = |p: &Params| (chord_size(p), p.voices, p.spread);
     let mut chord = Vec::new();
-    let mut lines = vec![Vec::with_capacity(path.len()); params.voices];
+    let mut lines = vec![Vec::with_capacity(path.len()); count];
     for (i, here) in path.iter().enumerate() {
-        if i == 0 || *here != path[i - 1] {
-            chord = voiced(here);
+        let params = course.at(i);
+        if i == 0 || *here != path[i - 1] || laying(params) != laying(course.at(i - 1)) {
+            chord = voiced(here, params);
         }
         for (line, cents) in lines.iter_mut().zip(&chord) {
             line.push(*cents);
@@ -106,17 +117,19 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params)
         voices: lines
             .iter()
             .map(|line| {
-                glide(line, vp.frame.hop_s, params)
+                glide_by(line, vp.frame.hop_s, |i| course.at(i).smooth)
                     .iter()
                     .zip(&heard.drift_octaves)
+                    .enumerate()
                     // The speaker's prosody as a slow transposition.
-                    .map(|(cents, octaves)| {
-                        voice.tonic_hz * 2f32.powf(cents / 1200.0 + octaves * params.drift)
+                    .map(|(i, (cents, octaves))| {
+                        let drift = course.at(i).drift;
+                        voice.tonic_hz * 2f32.powf(cents / 1200.0 + octaves * drift)
                     })
                     .collect()
             })
             .collect(),
-        gains: (0..params.voices)
+        gains: (0..count)
             .map(|v| {
                 (0..path.len())
                     .map(|i| {
@@ -125,6 +138,8 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, params: &Params)
                         // would be silent and then jump, where balance is
                         // continuous. About the middle, so the overall loudness
                         // stays the envelope's.
+                        let params = course.at(i);
+                        let top = params.voices.saturating_sub(1).max(1) as f32;
                         let lean = heard.mouth[i] * params.voicing;
                         let weight = 1.0 + LEAN * lean * (v as f32 / top - 0.5) * 2.0;
                         gain(heard, i, v, params, weight)

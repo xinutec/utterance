@@ -67,6 +67,8 @@
       </li>
     }
   </ul>
+}
+@if (rows().length > 1 || state.part().path) {
   <app-knob-row [knob]="rounds()" [value]="state.settings().rounds" [words]="length" (turned)="state.lastFor($event)" />
 }
 

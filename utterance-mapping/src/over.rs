@@ -37,25 +37,35 @@ pub struct Ground {
 }
 
 impl Ground {
-    /// The notes of a score, or `None` where it has none.
-    pub fn of(score: &Score) -> Option<Self> {
-        let (from_s, chords): (Vec<f32>, Vec<Chord>) = match &score.field {
+    /// The notes of some scores, each from a moment on, that come round after so many
+    /// seconds; or `None` where there are none.
+    pub fn of(rounds: &[(f32, &Score)], whole_s: f32) -> Option<Self> {
+        let each = rounds
+            .iter()
+            .map(|(start_s, score)| Self::chords(score, *start_s));
+        let (from_s, chords): (Vec<Vec<f32>>, Vec<Vec<Chord>>) = each.unzip();
+        let (from_s, chords) = (from_s.concat(), chords.concat());
+        (!chords.is_empty()).then_some(Self {
+            from_s,
+            chords,
+            round_s: whole_s.max(f32::MIN_POSITIVE),
+        })
+    }
+
+    /// When each chord of a score begins that itself begins at `start_s`.
+    fn chords(score: &Score, start_s: f32) -> (Vec<f32>, Vec<Chord>) {
+        match &score.field {
             Some(field) if field.voice_count() > 0 => (0..field.frames())
                 .map(|i| {
                     // Those too soft to be heard as well: they are the same chord.
                     let chord = chord(field.voices.iter().map(|line| line[i]));
-                    (i as f32 * field.hop_s, chord)
+                    (start_s + i as f32 * field.hop_s, chord)
                 })
                 .unzip(),
             _ => (0..score.events.len())
-                .map(|i| (score.events[i].start_s, struck(score, i)))
+                .map(|i| (start_s + score.events[i].start_s, struck(score, i)))
                 .unzip(),
-        };
-        (!chords.is_empty()).then_some(Self {
-            from_s,
-            chords,
-            round_s: score.duration_s.max(f32::MIN_POSITIVE),
-        })
+        }
     }
 
     /// The chord `seconds` in, round and round.
