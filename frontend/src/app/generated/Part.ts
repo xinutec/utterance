@@ -23,7 +23,7 @@ melody: Array<number | null>,
  */
 roundS: number, 
 /**
- * For each arrangement: how far through the recording it is, 0..1, every quarter of a
+ * For each arrangement: how far through the recording it is, 0..1, every tenth of a
  * second. Empty where it goes by evenly.
  */
 through: Array<Array<number>>, 

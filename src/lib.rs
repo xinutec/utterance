@@ -18,3 +18,4 @@ pub mod state;
 pub mod store;
 pub mod voice;
 pub mod webauth;
+pub mod zip;

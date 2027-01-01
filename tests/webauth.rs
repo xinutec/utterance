@@ -109,7 +109,7 @@ async fn get(app: &TestApp, path: &str, cookie: Option<&str>) -> (StatusCode, St
 const GUARDED: [(&str, &str); 6] = [
     ("GET", "/api/recordings"),
     ("GET", "/api/recordings/abc"),
-    ("GET", "/api/recordings/abc/audio"),
+    ("GET", "/api/recordings/abc/sound"),
     ("GET", "/api/recordings/abc/render"),
     ("GET", "/api/voice"),
     ("GET", "/api/controls"),

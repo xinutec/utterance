@@ -5,68 +5,16 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 
-/// Serve a stored recording so a browser can seek in it.
-///
-/// An `<audio>` element only moves its playhead to a position it can fetch, and
-/// without `Accept-Ranges` it cannot ask — so a seek is silently dropped and the
-/// page looks broken.
-pub fn seekable(bytes: Vec<u8>, headers: &HeaderMap) -> Response {
-    let total = bytes.len() as u64;
-    let common = [
+/// Serve sound that never changes under its name.
+pub fn lasting(wav: Vec<u8>) -> Response {
+    let about = [
         (header::CONTENT_TYPE, "audio/wav"),
-        // A recording's file never changes under its id.
         (
             header::CACHE_CONTROL,
             "private, max-age=31536000, immutable",
         ),
-        // Advertised even on a full response: it is how the element learns that
-        // seeking is available.
-        (header::ACCEPT_RANGES, "bytes"),
     ];
-    let range = headers
-        .get(header::RANGE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|r| parse_range(r, total));
-    let Some((start, end)) = range else {
-        return (common, bytes).into_response();
-    };
-    (
-        StatusCode::PARTIAL_CONTENT,
-        common,
-        [(
-            header::CONTENT_RANGE,
-            format!("bytes {start}-{end}/{total}"),
-        )],
-        bytes[start as usize..=end as usize].to_vec(),
-    )
-        .into_response()
-}
-
-/// The inclusive byte range a `Range` header asks for, if we serve it.
-///
-/// Only the single-range `bytes=start-end` forms, which is all a media element
-/// sends; anything else gets the whole file, which is correct if wasteful.
-fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
-    let spec = header.strip_prefix("bytes=")?;
-    if spec.contains(',') || total == 0 {
-        return None;
-    }
-    let (from, to) = spec.split_once('-')?;
-
-    let (start, end) = match (from.trim(), to.trim()) {
-        // `bytes=-500`: the last 500 bytes.
-        ("", last) => {
-            let len: u64 = last.parse().ok()?;
-            (total.saturating_sub(len), total - 1)
-        }
-        (first, "") => (first.parse().ok()?, total - 1),
-        (first, last) => (
-            first.parse().ok()?,
-            last.parse::<u64>().ok()?.min(total - 1),
-        ),
-    };
-
-    (start <= end && start < total).then_some((start, end))
+    (about, wav).into_response()
 }
 
 /// A body made while it is being sent, so that what is long needs no more memory than
@@ -84,8 +32,8 @@ pub fn made_as_sent(make: impl FnOnce(&mut dyn FnMut(Vec<u8>) -> bool) + Send + 
     }))
 }
 
-/// Serve a WAV to be saved under a name a person would recognise.
-pub fn download(body: Body, size: usize, name: &str) -> Response {
+/// Serve a file to be saved under a name a person would recognise.
+pub fn download(body: Body, size: usize, kind: &str, name: &str) -> Response {
     // Header values are ASCII: the plain name for old clients loses what is not,
     // and the encoded one, which every current browser prefers, keeps it.
     let plain: String = name
@@ -110,10 +58,10 @@ pub fn download(body: Body, size: usize, name: &str) -> Response {
         .collect();
     (
         [
-            (header::CONTENT_TYPE, "audio/wav".to_string()),
+            (header::CONTENT_TYPE, kind.to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{plain}.wav\"; filename*=UTF-8''{encoded}.wav"),
+                format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}"),
             ),
             // It follows the mapping, which changes with the code.
             (header::CACHE_CONTROL, "private, no-store".to_string()),

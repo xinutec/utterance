@@ -85,9 +85,12 @@ export class Studio {
 
   /** What is known of the take, once the list has come. */
   readonly take = computed(() => this.store.take(this.id()));
-  readonly download = computed(() => this.api.renderUrl(this.id(), this.state.query()));
   /** The piece, and how much of the recording is heard with it. */
   private readonly heard = computed(() => ({ settings: this.state.query(), blend: this.player.voice() }));
+  /** The same as the address says it. */
+  private readonly query = computed(() => writeAddress({ ...this.heard(), before: null }));
+  readonly download = computed(() => this.api.renderUrl(this.id(), this.query()));
+  readonly parts = computed(() => this.api.partsUrl(this.id(), this.state.query()));
 
   /** The part being shaped, by its colour on the stage. */
   readonly colour = computed(() => colourOf(this.state.selected()));
@@ -111,10 +114,9 @@ export class Studio {
     });
 
     // The address says what is playing, so a reload and a bookmark come back to it.
-    const query = computed(() => writeAddress({ ...this.heard(), before: null }));
-    const playing = computed(() => (this.state.id() === null ? null : `${this.id()}?${query()}`));
+    const playing = computed(() => (this.state.id() === null ? null : `${this.id()}?${this.query()}`));
     const address = (): void => {
-      if (playing() !== null) this.location.replaceState(`/take/${this.id()}`, query());
+      if (playing() !== null) this.location.replaceState(`/take/${this.id()}`, this.query());
     };
     toObservable(playing)
       .pipe(

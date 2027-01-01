@@ -20,7 +20,7 @@ export function durationOf([first]: Music): number {
 }
 
 /** Seconds between two looks at where in its take a part is. The backend has the same. */
-const LOOK_S = 0.25;
+const LOOK_S = 0.1;
 
 /** How far through its take a part is, 0..1, `at` seconds into one of its arrangements. */
 export function throughAt(part: Part, plays: number, at: number): number {

@@ -27,4 +27,5 @@ pub mod loudness;
 pub mod perform;
 pub mod piece;
 pub mod room;
+pub mod telling;
 pub mod wav;

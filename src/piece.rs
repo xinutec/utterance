@@ -1,8 +1,10 @@
 //! A piece put together from the takes its settings name. Wiring only: what is musical
 //! about it is decided in `utterance-mapping`.
 
+use utterance_analysis::resample::{resample, to_mono};
 use utterance_analysis::voiceprint::Voiceprint;
-use utterance_mapping::beat::Beat;
+use utterance_analysis::wav;
+use utterance_mapping::beat::{Beat, IN_A_BEAT};
 use utterance_mapping::course::Course;
 use utterance_mapping::mapping;
 use utterance_mapping::over::{Ground, over};
@@ -11,8 +13,11 @@ use utterance_mapping::path::Path;
 use utterance_mapping::rounds::{Clock, Returns, Round as Turn, rounds};
 use utterance_mapping::score::Score;
 use utterance_mapping::voice::Voice;
-use utterance_realisation::arrange::{Arrangement, Level, arrange, arrange_along};
+use utterance_realisation::arrange::{Arrangement, Level, arrange, arrange_along, at_share};
+use utterance_realisation::loudness;
+use utterance_realisation::perform::RENDER_RATE;
 use utterance_realisation::piece::{Loop, Piece, Round, balance};
+use utterance_realisation::telling::{Retold, Told};
 
 use crate::error::AppError;
 use crate::settings::{Joined, Part, Settings};
@@ -22,7 +27,7 @@ use crate::store::Store;
 const LONGEST_S: f32 = 1800.0;
 
 /// Seconds between two looks at where in its take a part is.
-pub const LOOK_S: f32 = 0.25;
+pub const LOOK_S: f32 = 0.1;
 
 /// How far apart a part on a path is levelled, in widths of the map. What one more voice
 /// makes of it is as much as is left between.
@@ -33,6 +38,7 @@ const MOST_LEVELS: usize = 24;
 
 /// A piece being made: its first part, which everything else is measured by.
 pub struct Making<'a> {
+    id: &'a str,
     store: &'a Store,
     voice: &'a Voice,
     settings: &'a Settings,
@@ -191,7 +197,7 @@ impl Levels<'_> {
 impl<'a> Making<'a> {
     /// Begin with the take `id`.
     pub fn of(
-        id: &str,
+        id: &'a str,
         settings: &'a Settings,
         voice: &'a Voice,
         store: &'a Store,
@@ -236,6 +242,7 @@ impl<'a> Making<'a> {
             (each, clock)
         };
         Ok(Self {
+            id,
             store,
             voice,
             settings,
@@ -374,29 +381,99 @@ impl<'a> Making<'a> {
         })
     }
 
-    /// All of it together.
-    pub fn whole(&self) -> Result<Piece, AppError> {
+    /// Every part that is not muted.
+    pub fn parts(&self) -> Result<Vec<Heard>, AppError> {
         let Settings { first, over, .. } = self.settings;
         let parts: Vec<&Part> = std::iter::once(first)
             .chain(over.iter().map(|joined| &joined.part))
             .collect();
         // Muted ones count, so that the others stay as loud as they were.
         let gains = balance(&parts.iter().map(|part| part.level).collect::<Vec<_>>());
-        let sounds = |i: usize| (!parts[i].muted).then_some(gains[i]);
-        let mut playing = Vec::new();
-        if let Some(gain) = sounds(0) {
-            playing.push((self.first().plays, gain));
-        }
-        for (i, joined) in over.iter().enumerate() {
-            if let Some(gain) = sounds(i + 1) {
-                playing.push((self.joined(joined)?.plays, gain));
+        let mut heard = Vec::new();
+        for (i, (part, gain)) in parts.iter().zip(gains).enumerate() {
+            if part.muted {
+                continue;
             }
+            let joined = i.checked_sub(1).map(|i| &over[i]);
+            heard.push(Heard {
+                take: joined.map_or_else(|| self.id.to_string(), |joined| joined.take.clone()),
+                played: joined.map_or_else(|| Ok(self.first()), |joined| self.joined(joined))?,
+                gain,
+            });
         }
-        Ok(Piece {
+        Ok(heard)
+    }
+
+    /// All of it together.
+    pub fn whole(&self) -> Result<Piece, AppError> {
+        Ok(self.together(self.parts()?))
+    }
+
+    /// Some of its parts together, as loud as they are in it.
+    pub fn together(&self, parts: Vec<Heard>) -> Piece {
+        let parts = parts.into_iter();
+        Piece {
             duration_s: self.duration_s(),
-            parts: playing,
+            parts: parts.map(|part| (part.played.plays, part.gain)).collect(),
+        }
+    }
+
+    /// Beats a minute, where it keeps a beat.
+    pub fn tempo(&self) -> Option<f32> {
+        let beat = self.beat?;
+        Some(60.0 / (beat.place_s * IN_A_BEAT as f32))
+    }
+}
+
+/// A part of a piece as it is heard in it.
+pub struct Heard {
+    /// The recording it is made from.
+    pub take: String,
+    pub played: Played,
+    pub gain: f32,
+}
+
+impl Heard {
+    /// Its recording, to be told along with it as loud as it is.
+    pub fn told(&self, store: &Store) -> Result<Told, AppError> {
+        let Played {
+            plays,
+            through,
+            round_s,
+        } = &self.played;
+        let rounds = plays.rounds.iter().filter_map(|round| {
+            let lasts_s = plays.arrangements.get(round.plays)?.duration_s;
+            let looks = through.get(round.plays).filter(|looks| !looks.is_empty());
+            let count = (lasts_s / LOOK_S).ceil().max(1.0) as usize;
+            let at = |i: usize| lasts_s * i as f32 / count as f32;
+            Some(Retold {
+                start_s: round.start_s,
+                lasts_s,
+                through: match looks {
+                    // As it goes by evenly.
+                    None => vec![0.0, (lasts_s / round_s).min(1.0)],
+                    Some(looks) => {
+                        let whole_s = (looks.len() - 1) as f32 * LOOK_S;
+                        (0..=count)
+                            .map(|i| at_share(looks, at(i) / whole_s))
+                            .collect()
+                    }
+                },
+            })
+        });
+        Ok(Told {
+            rounds: rounds.collect(),
+            gain: self.gain * loudness::gain_to_match(&store.voiceprint(&self.take)?.rms_db),
+            samples: sound(store, &self.take)?,
         })
     }
+}
+
+/// A recording as it is played: in one channel, at the rate of everything else.
+pub fn sound(store: &Store, id: &str) -> Result<Vec<f32>, AppError> {
+    let heard = wav::decode(&store.audio(id)?)?;
+    let one = to_mono(heard.samples, heard.channels);
+    Ok(resample(&one, heard.sample_rate, RENDER_RATE))
 }
 
 /// What `make` makes of each of these, with as many hands as there are.

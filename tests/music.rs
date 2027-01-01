@@ -428,7 +428,7 @@ async fn a_part_with_a_path_plays_every_round_another_way_and_without_a_gap() {
         let looks = looks.as_array().unwrap().iter();
         let looks: Vec<f64> = looks.map(|v| v.as_f64().unwrap()).collect();
         assert!(looks.is_sorted() && looks[0] == 0.0 && looks[looks.len() - 1] > 0.99);
-        assert!((looks.len() as f64 * 0.25 - lasts).abs() < 0.6);
+        assert!((looks.len() as f64 * 0.1 - lasts).abs() < 0.3);
     }
 }
 

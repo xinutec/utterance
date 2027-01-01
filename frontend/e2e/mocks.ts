@@ -185,7 +185,7 @@ export function part(settings: URLSearchParams): Part {
       rounds: Array.from({ length: times }, (_, i) => ({ startS: joinsS + i * everyS, plays: goes ? i : 0 })),
     },
     through: Array.from({ length: goes ? times : 1 }, () =>
-      goes ? Array.from({ length: Math.ceil(4 * roundS) + 1 }, (_, i) => Math.min(1, i / (4 * roundS))) : [],
+      goes ? Array.from({ length: Math.ceil(10 * roundS) + 1 }, (_, i) => Math.min(1, i / (10 * roundS))) : [],
     ),
     scale: [0, 316, 386, 582, 702, 884],
     tonicHz: 119.7,
@@ -251,23 +251,11 @@ const CORNERS: SpeakerCorners = {
   ],
 };
 
-/** Three seconds of nothing, as a WAV file. */
-const SILENCE = readFileSync("e2e/silence.wav");
-
-/** Audio as the backend serves it: without ranges a browser cannot seek in it. */
-function silence(route: Route): Promise<void> {
-  const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()["range"] ?? "");
-  const headers = { "accept-ranges": "bytes" };
-  if (!range) return route.fulfill({ contentType: "audio/wav", headers, body: SILENCE });
-  const start = Number(range[1]);
-  const end = range[2] ? Number(range[2]) : SILENCE.length - 1;
-  return route.fulfill({
-    status: 206,
-    contentType: "audio/wav",
-    headers: { ...headers, "content-range": `bytes ${start}-${end}/${SILENCE.length}` },
-    body: SILENCE.subarray(start, end + 1),
-  });
-}
+/** Three seconds of a low hum, as the backend writes a recording: one channel of sixteen bits. */
+const HUM = Buffer.alloc(44 + 2 * 3 * 44_100);
+HUM.writeUInt16LE(1, 22);
+HUM.writeUInt16LE(16, 34);
+for (let i = 0; i < 3 * 44_100; i++) HUM.writeInt16LE(Math.round(3000 * Math.sin((2 * Math.PI * 130 * i) / 44_100)), 44 + 2 * i);
 
 /** A room that answers a click with the click: two channels of sixteen bits, as the backend writes them. */
 const ROOM = Buffer.alloc(44 + 4 * 100);
@@ -302,7 +290,7 @@ async function backend(page: Page, missed: (path: string) => void): Promise<void
     r.fulfill({ json: { verdict: "clear", words: ["brighter", "fuller"] } satisfies Noticed }),
   );
   await page.route(take("/kept"), (r) => r.fulfill({ json: [] satisfies Kept[] }));
-  await page.route(take("/audio"), silence);
+  await page.route(take("/sound"), (r) => r.fulfill({ contentType: "audio/wav", body: HUM }));
   await page.route("**/api/room", (r) => r.fulfill({ contentType: "audio/wav", body: ROOM }));
   await page.route("**/api/speaker/corners", (r) => r.fulfill({ json: CORNERS }));
   await page.route("**/api/voice", (r) => r.fulfill({ json: VOICE }));

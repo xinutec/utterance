@@ -52,22 +52,22 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
 }
 
 /**
- * Both channels of a file as the backend writes its own (`utterance-realisation/src/wav.rs`).
+ * Every channel of a file as the backend writes its own (`utterance-realisation/src/wav.rs`).
  * By hand, since a browser's decoder is a process of its own that may not come up, and
  * then never answers.
  */
-export function decodeStereo(file: ArrayBuffer): Float32Array<ArrayBuffer>[] {
+export function decodePcm(file: ArrayBuffer): Float32Array<ArrayBuffer>[] {
   const view = new DataView(file);
-  if (file.byteLength < HEADER_BYTES || view.getUint16(22, true) !== 2 || view.getUint16(34, true) !== 16) {
-    throw new Error("not a file of two channels and sixteen bits");
-  }
-  const frames = Math.floor((file.byteLength - HEADER_BYTES) / 4);
-  return [0, 2].map((ear) =>
-    Float32Array.from(
-      { length: frames },
-      (_, i) => view.getInt16(HEADER_BYTES + 4 * i + ear, true) / INT16_MAX,
-    ),
-  );
+  const channels = file.byteLength < HEADER_BYTES ? 0 : view.getUint16(22, true);
+  if (channels < 1 || view.getUint16(34, true) !== 16) throw new Error("not a file of sixteen bits");
+  const frames = Math.floor((file.byteLength - HEADER_BYTES) / (2 * channels));
+  return Array.from({ length: channels }, (_, channel) => {
+    const samples = new Float32Array(frames);
+    for (let i = 0; i < frames; i++) {
+      samples[i] = view.getInt16(HEADER_BYTES + 2 * (channels * i + channel), true) / INT16_MAX;
+    }
+    return samples;
+  });
 }
 
 /** Concatenate the captured blocks into one contiguous buffer. */

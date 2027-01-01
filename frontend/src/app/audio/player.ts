@@ -2,10 +2,10 @@ import { Injectable, computed, effect, inject, signal } from "@angular/core";
 
 import { RecordingsApi } from "../recordings-api";
 import { type Music, type Playing, carriedOver, durationOf, inStep, roundsAt } from "./music";
-import { Originals } from "./originals";
 import { Ensemble, type Hall, SAMPLE_RATE, type Voice, openHall } from "./performance";
 import { useAudioFor } from "./session";
-import { decodeStereo } from "./wav";
+import { Recordings } from "./telling";
+import { decodePcm } from "./wav";
 
 /** How far ahead strikes and consonants are put on. Past the second a page in the background is woken only once in. */
 const AHEAD_S = 2.5;
@@ -169,7 +169,6 @@ export class Player {
     const { stage } = this;
     if (!stage) return;
     this.clear(stage.ctx.currentTime, TOUCH_S);
-    stage.originals.rest();
     this.silence = setTimeout(() => {
       void stage.ctx.suspend();
     }, TAIL_S * 1000);
@@ -241,13 +240,20 @@ export class Player {
     this.accompany();
   }
 
-  /** Keep the recordings at the same moment as the music while they can be heard. */
+  /** Have the recordings told along with the music while they can be heard. */
   private accompany(): void {
     const { stage } = this;
     const music = this.loaded();
     if (!stage || !music) return;
-    if (this.voice() === 0 || !this.playing()) stage.originals.rest();
-    else stage.originals.follow(music, this.now());
+    const wanted = this.voice() > 0 && this.playing();
+    const soon = this.soon();
+    for (const sounding of [this.last, this.current, this.encore]) {
+      sounding?.tell((plays) => {
+        const mine = wanted ? music.find(({ part }) => part.plays === plays) : undefined;
+        return mine ? stage.recordings.of(mine) : null;
+      }, soon);
+      if (wanted) sounding?.schedule(soon + AHEAD_S);
+    }
   }
 
   private balance(voice: number): void {
@@ -263,7 +269,10 @@ export class Player {
 
   /** Everything between the pieces and the speaker, made at the first tap. */
   private open(): Promise<Stage> {
-    this.opening ??= openStage(this.api.roomUrl(), (take) => this.api.audioUrl(take)).then(
+    const came = (): void => {
+      this.accompany();
+    };
+    this.opening ??= openStage(this.api.roomUrl(), (take) => this.api.soundUrl(take), came).then(
       (stage) => {
         this.stage = stage;
         this.balance(this.voice());
@@ -284,7 +293,7 @@ interface Stage {
   readonly hall: Hall;
   readonly music: GainNode;
   readonly voice: GainNode;
-  readonly originals: Originals;
+  readonly recordings: Recordings;
 }
 
 /** What each part of some music plays, and how loud. */
@@ -292,7 +301,7 @@ function voices(music: readonly Playing[]): Voice[] {
   return music.map(({ part, gain }) => ({ plays: part.plays, gain }));
 }
 
-async function openStage(roomUrl: string, audioUrl: (take: string) => string): Promise<Stage> {
+async function openStage(roomUrl: string, soundUrl: (take: string) => string, came: () => void): Promise<Stage> {
   useAudioFor("playback");
   const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "balanced" });
   const music = new GainNode(ctx);
@@ -302,6 +311,6 @@ async function openStage(roomUrl: string, audioUrl: (take: string) => string): P
 
   const response = await fetch(roomUrl);
   if (!response.ok) throw new Error(`the room answered ${response.status}`);
-  const echoes = decodeStereo(await response.arrayBuffer());
-  return { ctx, hall: openHall(ctx, echoes, music), music, voice, originals: new Originals(voice, audioUrl) };
+  const echoes = decodePcm(await response.arrayBuffer());
+  return { ctx, hall: openHall(ctx, echoes, music, voice), music, voice, recordings: new Recordings(ctx, soundUrl, came) };
 }

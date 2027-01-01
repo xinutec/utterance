@@ -214,14 +214,19 @@ export class RecordingsApi {
       .pipe(catchError(rethrow));
   }
 
-  /** The recording itself. */
-  audioUrl(id: string): string {
-    return `/api/recordings/${id}/audio`;
+  /** The recording as it is played under the music. */
+  soundUrl(id: string): string {
+    return `/api/recordings/${id}/sound`;
   }
 
-  /** The piece as a file to keep, named after the take. */
+  /** The piece as a file to keep, named after the take, as it is heard. */
   renderUrl(id: string, query: string): string {
     return `/api/recordings/${id}/render${suffix(query)}`;
+  }
+
+  /** The same in parts, to go on with elsewhere: every part, and every recording in it. */
+  partsUrl(id: string, query: string): string {
+    return `/api/recordings/${id}/parts${suffix(query)}`;
   }
 
   /** How the room answers a click. */

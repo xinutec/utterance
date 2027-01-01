@@ -130,8 +130,9 @@ pub fn router(state: AppState, auth: Option<Arc<WebAuth>>) -> Router {
         // A piece is a quarter of a megabyte of digits, a third of that zipped.
         // Not the audio below, which is only slowed down by it.
         .layer(CompressionLayer::new())
-        .route("/recordings/{id}/audio", get(recordings::audio))
+        .route("/recordings/{id}/sound", get(recordings::sound))
         .route("/recordings/{id}/render", get(music::render))
+        .route("/recordings/{id}/parts", get(music::parts))
         .route("/room", get(music::echoes))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES));
 

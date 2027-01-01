@@ -241,7 +241,7 @@ test("how much of the recording is heard is in the address, and nothing the musi
 
   await page.reload();
   await expect(blend(page)).toHaveValue("0.4");
-  const heard = page.waitForRequest(`**/api/recordings/${TAKE.id}/audio`);
+  const heard = page.waitForRequest(`**/api/recordings/${TAKE.id}/sound`);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await heard;
   expect(made.filter((url) => url.includes("blend"))).toEqual([]);
@@ -673,7 +673,7 @@ test("a phrase that did not get through can be sent again", async ({ page }) => 
 test("the recordings of all the parts can be heard under the music", async ({ page }) => {
   await page.goto(LAYERED);
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  const heard = [TAKE, OTHER].map(({ id }) => page.waitForRequest(`**/api/recordings/${id}/audio`));
+  const heard = [TAKE, OTHER].map(({ id }) => page.waitForRequest(`**/api/recordings/${id}/sound`));
   await blend(page).fill("1");
   await Promise.all(heard);
 });
@@ -791,4 +791,16 @@ test("every part has a lane of its own, and a phone has room for eight", async (
   const tall = await page.locator("app-stage .overview").evaluate((el) => el.clientHeight);
   expect(tall / 8).toBeGreaterThan(12);
 });
+});
+
+test("what is saved is what is heard, whole or in parts", async ({ page }) => {
+  await page.goto(`${STUDIO}?mapping=tonnetz&voices=7&beat=1&blend=0.4`);
+  await expect(blend(page)).toHaveValue("0.4");
+  await page.getByRole("button", { name: "More for this take" }).click();
+  const where = async (name: string): Promise<string> =>
+    (await page.getByRole("menuitem", { name }).getAttribute("href")) ?? "";
+  expect(await where("Download this piece")).toBe(
+    `/api/recordings/${TAKE.id}/render?mapping=tonnetz&voices=7&blend=0.4`,
+  );
+  expect(await where("Download it in parts")).toBe(`/api/recordings/${TAKE.id}/parts?mapping=tonnetz&voices=7`);
 });

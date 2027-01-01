@@ -4,7 +4,7 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{TestApp, held, samples, talking, wav, wav_as};
+use common::{TestApp, samples, talking, wav, wav_as};
 use serde_json::json;
 use utterance_analysis::voiceprint::SCHEMA_VERSION;
 
@@ -73,7 +73,7 @@ async fn a_long_take_at_a_high_rate_is_accepted() {
 async fn an_unknown_recording_is_not_found_whatever_its_name() {
     let app = TestApp::new();
     for id in ["0123456789abcdef", "..%2f..%2fetc%2fpasswd"] {
-        for path in ["", "/audio", "/part", "/render"] {
+        for path in ["", "/sound", "/part", "/render"] {
             let reply = app.get(&format!("/api/recordings/{id}{path}")).await;
             assert!(
                 [StatusCode::NOT_FOUND, StatusCode::BAD_REQUEST].contains(&reply.status),
@@ -210,48 +210,36 @@ async fn settings_can_be_kept_for_a_take_and_let_go_of() {
 }
 
 #[tokio::test]
-async fn a_recording_can_be_seeked_in() {
-    // Without `Accept-Ranges` an `<audio>` element cannot seek.
+async fn a_recording_is_played_in_one_channel_at_the_rate_of_everything_else() {
+    // A second of a tone in two channels at another rate, as somebody else's recorder has it.
+    let tone = |rate: u32| -> Vec<f32> {
+        let turn = |i: u32| std::f32::consts::TAU * (440.0 * i as f32 / rate as f32).fract();
+        (0..rate).map(|i| 0.5 * turn(i).sin()).collect()
+    };
     let app = TestApp::new();
-    let sent = held(2.0, 700.0, 1100.0);
-    let id = app.take("vowel", "material", sent.clone()).await;
-    let path = format!("/api/recordings/{id}/audio");
-
-    let whole = app.get(&path).await;
-    assert_eq!(whole.body, sent);
-    assert_eq!(whole.header("content-type"), "audio/wav");
-    assert_eq!(whole.header("accept-ranges"), "bytes");
-    // Its file never changes under its id.
+    let id = app
+        .take("tone", "material", wav_as(&tone(48_000), 48_000, 2))
+        .await;
+    let reply = app.get(&format!("/api/recordings/{id}/sound")).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.header("content-type"), "audio/wav");
+    // It never changes under its id.
     assert_eq!(
-        whole.header("cache-control"),
+        reply.header("cache-control"),
         "private, max-age=31536000, immutable"
     );
-
-    let total = sent.len();
-    let past_the_end = format!("bytes={}-", total + 10);
-    for (asked, span) in [
-        ("bytes=1000-1999", Some(1000..2000)),
-        ("bytes=1000-", Some(1000..total)),
-        ("bytes=-500", Some(total - 500..total)),
-        // The whole file, which an element recovers from.
-        (past_the_end.as_str(), None),
-        ("bytes=0-1,4-5", None),
-        ("chapters=1-2", None),
-    ] {
-        let reply = app.get_with(&path, &[("range", asked)]).await;
-        let (status, span) = match span {
-            Some(span) => (StatusCode::PARTIAL_CONTENT, span),
-            None => (StatusCode::OK, 0..total),
-        };
-        assert_eq!(reply.status, status, "{asked}");
-        assert_eq!(reply.body, &sent[span.clone()], "{asked}");
-        if status == StatusCode::PARTIAL_CONTENT {
-            assert_eq!(
-                reply.header("content-range"),
-                format!("bytes {}-{}/{total}", span.start, span.end - 1)
-            );
-        }
-    }
+    let heard = utterance_analysis::wav::decode(&reply.body).expect("a file");
+    assert_eq!((heard.channels, heard.sample_rate), (1, 44_100));
+    assert_eq!(heard.samples.len(), 44_100);
+    // The same tone, but for where it begins and ends.
+    let apart = heard
+        .samples
+        .iter()
+        .zip(tone(44_100))
+        .skip(100)
+        .take(43_900);
+    let most = apart.map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(most < 0.01, "{most}");
 }
 
 #[tokio::test]

@@ -71,8 +71,8 @@ const going: Music = [
       ...part(3, 6, []),
       plays: { arrangements: [lasting(4), lasting(2)], rounds: [{ startS: 0, plays: 0 }, { startS: 4, plays: 1 }] },
       through: [
-        Array.from({ length: 17 }, (_, i) => (i <= 12 ? i / 48 : 0.25 + (0.75 * (i - 12)) / 4)),
-        Array.from({ length: 9 }, (_, i) => i / 8),
+        Array.from({ length: 41 }, (_, i) => (i <= 30 ? i / 120 : 0.25 + (0.75 * (i - 30)) / 10)),
+        Array.from({ length: 21 }, (_, i) => i / 20),
       ],
     },
     take: "a",

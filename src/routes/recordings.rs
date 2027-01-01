@@ -3,13 +3,14 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use utterance_analysis::voiceprint::Voiceprint;
+use utterance_realisation::wav;
 
 use super::{blocking, media};
 use crate::error::AppError;
+use crate::piece;
 use crate::settings::Settings;
 use crate::state::AppState;
 use crate::store::{Kept, RecordingMeta, Role};
@@ -91,14 +92,15 @@ pub async fn detail(
     .await
 }
 
-/// `GET /api/recordings/{id}/audio` — the original file, for playback.
-pub async fn audio(
+/// `GET /api/recordings/{id}/sound` — the recording as a page plays it under the music: in
+/// one channel, at the rate of everything else there.
+pub async fn sound(
     State(app): State<AppState>,
     Path(id): Path<String>,
-    headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    let bytes = blocking(move || app.store.audio(&id)).await?;
-    Ok(media::seekable(bytes, &headers))
+    let sound = blocking(move || piece::sound(&app.store, &id)).await?;
+    let file = [wav::header(sound.len(), 1), wav::written(&sound)].concat();
+    Ok(media::lasting(file))
 }
 
 /// Body of `PATCH /api/recordings/{id}`: what to change, and nothing else.

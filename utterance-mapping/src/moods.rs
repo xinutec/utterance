@@ -9,7 +9,7 @@
 
 use crate::mapping::Mapping::{self, Field, Notes, Tonnetz};
 use crate::params::KnobName::{
-    self, AIR, ARTICULATION, BIND, CONSONANTS, DRIFT, HEIGHT, HOLD, NOTES, PACE, REACH, RING,
+    self, AIR, ARTICULATION, BEAT, BIND, CONSONANTS, DRIFT, HEIGHT, HOLD, NOTES, PACE, REACH, RING,
     SETTLE, SMOOTH, SPACE, SPREAD, TONE, VOICES,
 };
 use crate::params::Params;
@@ -122,6 +122,23 @@ pub const MOODS: &[Mood] = &[
         ],
     },
     Mood {
+        name: "Clockwork",
+        about: "Small bells, on a steady beat",
+        mappings: &[Tonnetz, Notes],
+        knobs: &[
+            (NOTES, 8.0),
+            (VOICES, 5.0),
+            (SPREAD, 4.0),
+            (BEAT, 1.0),
+            (SMOOTH, 0.1),
+            (REACH, 1.5),
+            (RING, 0.9),
+            (TONE, 0.6),
+            (CONSONANTS, 0.9),
+            (SPACE, 0.2),
+        ],
+    },
+    Mood {
         name: "Strings",
         about: "Four players, close by, following every word",
         mappings: &[Field],
@@ -152,6 +169,23 @@ pub const MOODS: &[Mood] = &[
             (AIR, 0.6),
             (CONSONANTS, 0.0),
             (SPACE, 0.6),
+        ],
+    },
+    Mood {
+        name: "Heartbeat",
+        about: "Low chords, on a steady beat",
+        mappings: &[Tonnetz],
+        knobs: &[
+            (VOICES, 4.0),
+            (SPREAD, 1.5),
+            (PACE, 0.55),
+            (BEAT, 1.0),
+            (SMOOTH, 0.3),
+            (HOLD, 0.5),
+            (TONE, -0.5),
+            (AIR, 0.1),
+            (CONSONANTS, 0.25),
+            (SPACE, 0.3),
         ],
     },
     Mood {

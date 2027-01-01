@@ -178,6 +178,15 @@ shaped, and a slider is heard as it moves.
   what was heard. Somebody who goes on drawing makes the piece longer.
 - **It can keep a beat.** One slider takes it from the speaker's own time to a steady beat,
   and every part keeps the same one (`beat.rs`).
+- **The recording is told along with the music, on the same clock** (`telling.ts`). It is
+  played as it is, a stretch at a time, and where time is bent it goes on from the place
+  that sounds most like going on. So a voice keeps its pitch, and comes on the beat within
+  a fortieth of a second, in every browser. An audio element would be less to write, and
+  was a quarter of a second off at times.
+- **What is saved is what was heard**, the recording in it as loud as it was. Or it comes in
+  parts, for somebody to go on with in a program made for that: what each part plays and the
+  recording it is made from, a file each, as long as each other and with the tempo in the
+  name. This is a place for finding things, and not for editing them.
 - **Before is one tap from now.** What has been changed is compared with where it was
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.

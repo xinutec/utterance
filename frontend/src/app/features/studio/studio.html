@@ -9,6 +9,10 @@
     <mat-icon>download</mat-icon>
     <span>Download this piece</span>
   </a>
+  <a mat-menu-item [href]="parts()" download>
+    <mat-icon>library_music</mat-icon>
+    <span>Download it in parts</span>
+  </a>
   <button mat-menu-item type="button" (click)="copyLink()">
     <mat-icon>link</mat-icon>
     <span>Copy a link to it</span>

@@ -32,6 +32,8 @@ export interface Hall {
   /** Where the notes themselves go, and where they go to ring. */
   readonly notes: AudioNode;
   readonly room: AudioNode;
+  /** Where the recordings go that are told along with them. */
+  readonly voice: AudioNode;
   readonly noise: AudioBuffer;
 }
 
@@ -43,12 +45,13 @@ export function openHall(
   ctx: BaseAudioContext,
   echoes: readonly Float32Array<ArrayBuffer>[],
   out: AudioNode,
+  voice = out,
 ): Hall {
   const knee = new WaveShaperNode(ctx, { curve: kneeCurve() });
   knee.connect(out);
   const room = new ConvolverNode(ctx, { disableNormalization: true, buffer: unitEnergy(ctx, echoes) });
   room.connect(knee);
-  return { ctx, notes: knee, room, noise: whiteNoise(ctx) };
+  return { ctx, notes: knee, room, voice, noise: whiteNoise(ctx) };
 }
 
 /** A piece being performed, from the moment it is made until it is told to leave. */
@@ -275,6 +278,20 @@ export class Performance {
   }
 }
 
+/** A recording that can be told along with the rounds of a part. */
+export interface Told {
+  /** Begin at context time `at` with the one that goes with an arrangement, which began at `origin`. */
+  begin(out: AudioNode, plays: number, origin: number, at: number): Telling;
+}
+
+/** One time through a recording. */
+export interface Telling {
+  /** Put on everything that begins before context time `until`. */
+  schedule(until: number): void;
+  leave(at: number, fadeS: number): void;
+  readonly over: boolean;
+}
+
 /** What one part plays, and how loud: silent at 0. */
 export interface Voice {
   readonly plays: Loop;
@@ -326,6 +343,11 @@ export class Ensemble {
     for (const seat of leaving) seat.leave(at, fadeS);
   }
 
+  /** Have the recordings told along from context time `at` on: for each part its own, or none. */
+  tell(told: (plays: Loop) => Told | null, at: number): void {
+    for (const seat of this.seats) seat.tell(told(seat.plays), at);
+  }
+
   /** Put on everything that begins before context time `until`. */
   schedule(until: number): void {
     for (const seat of this.seats) seat.schedule(until);
@@ -344,6 +366,10 @@ class Seat {
   /** The first round not yet begun. */
   private next = 0;
   private readonly rounds = new Set<Performance>();
+  /** The recording told along with it, if any is, since when, and the rounds of it by which they are. */
+  private told: Told | null = null;
+  private since = 0;
+  private readonly tellings = new Map<number, Telling>();
 
   constructor(
     hall: Hall,
@@ -353,15 +379,26 @@ class Seat {
     private readonly at: number,
     private readonly fadeS: number,
   ) {
-    const [notes, room] = [new GainNode(hall.ctx, { gain }), new GainNode(hall.ctx, { gain })];
-    notes.connect(hall.notes);
-    room.connect(hall.room);
-    this.ways = [notes, room];
-    this.hall = { ...hall, notes, room };
+    const own = (way: AudioNode): GainNode => {
+      const node = new GainNode(hall.ctx, { gain });
+      node.connect(way);
+      return node;
+    };
+    const [notes, room, voice] = [own(hall.notes), own(hall.room), own(hall.voice)];
+    this.ways = [notes, room, voice];
+    this.hall = { ...hall, notes, room, voice };
   }
 
   get over(): boolean {
-    return this.next >= this.plays.rounds.length && this.rounds.size === 0;
+    const told = [...this.tellings.values()].every((telling) => telling.over);
+    return told && this.next >= this.plays.rounds.length && this.rounds.size === 0;
+  }
+
+  tell(told: Told | null, at: number): void {
+    if (told === this.told) return;
+    for (const telling of this.tellings.values()) telling.leave(at, BALANCE_S);
+    this.tellings.clear();
+    [this.told, this.since] = [told, at];
   }
 
   balance(gain: number, at: number): void {
@@ -385,10 +422,19 @@ class Seat {
       round.schedule(until);
       if (round.over) this.rounds.delete(round);
     }
+    rounds.forEach((round, i) => {
+      const begins = this.origin + round.startS;
+      const at = Math.max(begins, this.at, this.since);
+      const ends = begins + (arrangements[round.plays]?.durationS ?? 0);
+      if (!this.told || begins >= until || at >= ends) return;
+      const telling = this.tellings.get(i) ?? this.told.begin(this.hall.voice, round.plays, begins, at);
+      this.tellings.set(i, telling);
+      telling.schedule(until);
+    });
   }
 
   leave(at: number, fadeS: number): void {
-    for (const round of this.rounds) round.leave(at, fadeS);
+    for (const round of [...this.rounds, ...this.tellings.values()]) round.leave(at, fadeS);
   }
 }
 
