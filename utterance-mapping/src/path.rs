@@ -41,6 +41,38 @@ impl Path {
         [0, 1].map(|i| from.place[i] + (to.place[i] - from.place[i]) * share)
     }
 
+    /// How far it goes on the whole, in widths of the map.
+    pub fn length(&self) -> f64 {
+        self.gone(1.0)
+    }
+
+    /// How far it has gone by then.
+    pub fn gone(&self, when: f64) -> f64 {
+        let legs = self.0.windows(2).take_while(|leg| leg[0].when < when);
+        legs.map(|leg| {
+            let here = if leg[1].when <= when {
+                leg[1].place
+            } else {
+                self.at(when)
+            };
+            apart(leg[0].place, here)
+        })
+        .sum()
+    }
+
+    /// When it first has gone so far.
+    pub fn when(&self, far: f64) -> f64 {
+        let mut left = far;
+        for leg in self.0.windows(2) {
+            let long = apart(leg[0].place, leg[1].place);
+            if left <= long && long > 0.0 {
+                return leg[0].when + (leg[1].when - leg[0].when) * left / long;
+            }
+            left -= long;
+        }
+        self.0[self.0.len() - 1].when
+    }
+
     /// How a part sounds so far through, whose own settings are `own`: as it did under the
     /// finger, with those settings a landmark among the moods.
     pub fn along<'a>(
@@ -66,6 +98,11 @@ impl Path {
                 })
         }
     }
+}
+
+/// How far it is from one place to another.
+fn apart(from: Place, to: Place) -> f64 {
+    (to[0] - from[0]).hypot(to[1] - from[1])
 }
 
 impl FromStr for Path {

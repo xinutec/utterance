@@ -85,8 +85,8 @@ export class Performance {
     }
     this.exit = new GainNode(ctx);
     this.arrival.connect(this.exit);
-    this.exit.connect(new GainNode(ctx, { gain: piece.dry })).connect(hall.notes);
-    this.exit.connect(new GainNode(ctx, { gain: piece.wet })).connect(hall.room);
+    this.exit.connect(this.level(piece.dry)).connect(hall.notes);
+    this.exit.connect(this.level(piece.wet)).connect(hall.room);
 
     this.waves = piece.waves.map((wave) => periodicWave(ctx, wave, piece.phases));
     if (piece.chorus) this.sing(piece.chorus, point);
@@ -120,6 +120,20 @@ export class Performance {
     this.exit.gain.setValueAtTime(1, at);
     this.exit.gain.linearRampToValueAtTime(0, at + fadeS);
     for (const source of this.sources) source.stop(at + fadeS);
+  }
+
+  /** A gain that goes as `curve` does from the beginning of the piece to its end, and stays there. */
+  private level(curve: readonly number[]): GainNode {
+    const { ctx } = this.hall;
+    const { durationS } = this.piece;
+    const gone = this.at - this.origin;
+    const gain = new GainNode(ctx, { gain: atShare(curve, gone / durationS) });
+    const lasts = durationS - gone;
+    if (curve.length > 1 && lasts > 0) {
+      const points = curve.map((_, i) => atShare(curve, (gone + (lasts * i) / (curve.length - 1)) / durationS));
+      gain.gain.setValueCurveAtTime(points, this.at, lasts);
+    }
+    return gain;
   }
 
   private sing(chorus: Chorus, point: number): void {
@@ -376,6 +390,13 @@ class Seat {
   leave(at: number, fadeS: number): void {
     for (const round of this.rounds) round.leave(at, fadeS);
   }
+}
+
+/** Where a curve is that is spread evenly, a `share` of the way through; a single point is the same throughout. */
+function atShare(curve: readonly number[], share: number): number {
+  const place = Math.min(1, Math.max(0, share || 0)) * (curve.length - 1);
+  const [from = 0, to = from] = curve.slice(Math.floor(place), Math.floor(place) + 2);
+  return from + (to - from) * (place % 1);
 }
 
 /** How much of wave `w` of `count` sounds at a colour: the two either side, blended. */

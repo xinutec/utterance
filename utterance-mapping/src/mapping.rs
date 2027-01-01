@@ -128,8 +128,8 @@ pub fn rivals(chosen: &[Mapping]) -> Option<(Mapping, Mapping)> {
 /// Everything a take sounds like through the mappings chosen, one of each material
 /// at most, with the speaker's own consonants.
 ///
-/// How high it is and how it is tuned do not change on the way, and the room is the same all
-/// through: it is where somebody is.
+/// How high it is and how it is tuned do not change on the way. The room is the one it has on
+/// the whole: how that changes is for whoever levels the piece.
 pub fn score(
     chosen: &[Mapping],
     vp: &Voiceprint,

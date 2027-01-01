@@ -142,7 +142,7 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, course: &Course)
                         let top = params.voices.saturating_sub(1).max(1) as f32;
                         let lean = heard.mouth[i] * params.voicing;
                         let weight = 1.0 + LEAN * lean * (v as f32 / top - 0.5) * 2.0;
-                        gain(heard, i, v, params, weight)
+                        gain(heard, i, v, course, weight)
                     })
                     .collect()
             })

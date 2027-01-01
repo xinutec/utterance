@@ -77,6 +77,13 @@ In rough order of how much each unlocks.
    sounds, nested in one another (Leong and Goswami 2015), found stresses and syllables
    in read speech with no transcript. Whether it does in singing is untested.
 
+   **Of a beat there is no sign.** The steadiest pulse in each take, by how well its rises
+   in loudness line up with themselves 0.3 to 1.5 seconds later, is no steadier than in the
+   same sounds put in another order. Those sounds laid on a beat by hand, as loosely as a
+   person keeps one, were found in about half of the takes; in the others a beat could
+   hide. So nested stresses may be found yet, but a beat would have to be given to the
+   singer and not taken from them.
+
 4. **Development from the symbol stream.** Phone classes as an alphabet for a
    deterministic rewrite system. The furthest out and least specified: structure
    at every timescale at once.
@@ -354,8 +361,14 @@ daily work.
   and fading from one to the next would be simpler, and would have two harmonies sound at
   once at every change. So each frame is read with settings of its own, the way a slider
   under a finger sounds, and when a moment comes is the sum of the paces before it. What
-  does not go along: the tuning and the height, which the map leaves alone, and the room,
-  which is one for every round.
+  does not go along is the tuning and the height, which the map leaves alone.
+
+- **A path is as loud everywhere as its places are.** Settings differ by more than ten
+  decibels in how loud they are by nature, so every piece is brought to one loudness. A
+  path brought to it as a whole would fade away from a cathedral to embers, and one brought
+  to it round by round would step where they meet. So it is levelled at places along the
+  way, each as if somebody stayed there, and goes evenly from one to the next, and so does
+  the room. `tests/path.rs` holds it to that by ear.
 
 - **When a path is where is counted in rounds of the first part, and not in seconds.** Its
   pace may change on the way, so that seconds would depend on the path itself; and a piece

@@ -41,7 +41,7 @@ fn pauses_do_not_make_a_piece_louder() {
         for (i, gain) in field.gains[0].iter_mut().enumerate() {
             *gain = if frames.contains(&i) { 0.6 } else { 0.0 };
         }
-        arrange(&sustained(field, vec![1.0])).dry
+        arrange(&sustained(field, vec![1.0])).dry[0]
     };
     let ratio = db(speaking(0..300) / speaking(0..600));
     assert!(ratio.abs() < 0.3, "{ratio:.2} dB apart");
@@ -79,7 +79,7 @@ fn breath_replaces_tone_and_does_not_add_to_it() {
         let mut field = held(3.0, &[220.0, 277.0, 330.0]);
         field.breath.fill(breath);
         let mut piece = arrange(&sustained(field, vec![1.0, 0.5, 0.25]));
-        piece.dry = 1.0;
+        piece.dry = vec![1.0];
         loudness(&piece)
     };
     assert!((at(0.3) - at(0.0)).abs() < 0.3, "{} {}", at(0.3), at(0.0));

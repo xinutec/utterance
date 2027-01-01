@@ -157,6 +157,11 @@ impl TestApp {
         meta["id"].as_str().expect("an id").to_string()
     }
 
+    /// What it stores, for a test that asks it nothing.
+    pub fn store(&self) -> Store {
+        Store::open(&self.dir).expect("open store")
+    }
+
     /// An app whose one take is both the voice and the thing to play.
     pub async fn singing() -> (Self, String) {
         let app = Self::new();

@@ -362,7 +362,7 @@ export class StudioState {
     this.drawing.set(null);
     const { which, from, steps, stops, before, last } = drawing;
     this.history.update((all) => all.slice(0, steps));
-    this.settings.set(from);
+    this.put(from);
     const [start] = stops;
     if (!start || stops.every(({ place }) => apart(place, start.place) < STILL)) return;
     // A part by itself lasts for as long as somebody drew. Others have said how long it is.
@@ -478,7 +478,7 @@ export class StudioState {
     this.history.update((all) => all.slice(0, -1));
     this.lastMove = -Infinity;
     this.hearingBefore.set(false);
-    this.settings.set(last.settings);
+    this.put(last.settings);
     this.before.set(last.before);
   }
 
@@ -540,6 +540,11 @@ export class StudioState {
     this.lastMove = now;
     // Turning something while hearing before means: now, and like this.
     this.hearingBefore.set(false);
+    this.put(settings);
+  }
+
+  /** Have these be the settings, and what this browser finds when the take is opened again. */
+  private put(settings: Settings): void {
     this.settings.set(settings);
     const id = this.id();
     if (id !== null) remember(id, this.write(settings));
@@ -593,7 +598,7 @@ export class StudioState {
       return alone(left) ? { ...left, rounds: 1 } : left;
     };
     this.before.update(without);
-    this.settings.update(without);
+    this.put(without(this.settings()));
     this.feedback.tell("A part was left out: its recording is gone.");
   }
 

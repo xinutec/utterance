@@ -11,8 +11,8 @@ const EMPTY: Arrangement = {
   chorus: null,
   strikes: [],
   bursts: [],
-  dry: 1,
-  wet: 0,
+  dry: [1],
+  wet: [0],
 };
 
 /** Once through a part that sounds like this. */

@@ -155,7 +155,7 @@ fn mapped() -> impl Iterator<Item = &'static Knob> {
 
 /// A number of the table as it is written there: 0.05 and not the nearest `f32` to it.
 fn exactly(value: f32) -> f64 {
-    value.to_string().parse().unwrap_or_default()
+    (f64::from(value) * 1e6).round() / 1e6
 }
 
 /// How far up its range a value of a knob is, as it is heard.
@@ -168,14 +168,19 @@ fn standing(knob: &Knob, value: f64) -> f64 {
     }
 }
 
-/// The value of a knob so far up its range, on the grid of its slider.
+/// The value of a knob so far up its range.
 fn value(knob: &Knob, up: f64) -> f64 {
-    let (min, max, step) = (exactly(knob.min), exactly(knob.max), exactly(knob.step));
-    let value = match knob.scale {
+    let (min, max) = (exactly(knob.min), exactly(knob.max));
+    match knob.scale {
         Scale::Even => min + (max - min) * up,
         Scale::Ratio => min * (max / min).powf(up),
         Scale::Root => min + (max - min) * up * up,
-    };
+    }
+}
+
+/// The nearest to a value on the grid of the knob's slider.
+fn stepped(knob: &Knob, value: f64) -> f64 {
+    let (min, max, step) = (exactly(knob.min), exactly(knob.max), exactly(knob.step));
     let stepped = min + ((value - min) / step).round() * step;
     // 0.15000000000000002 is a longer link and no other sound.
     (stepped.min(max) * 1e4).round() / 1e4
@@ -196,16 +201,23 @@ pub fn place(mappings: &[Mapping], params: &Params) -> Place {
 /// there are. Knobs that the map leaves alone are not among them, nor are those that do
 /// nothing here.
 pub fn sound(at: Place, mappings: &[Mapping], landmarks: &[Landmark]) -> Vec<(KnobName, f64)> {
-    Chart::of(mappings).sound(at, mappings, &marked(mappings, landmarks))
+    Chart::of(mappings)
+        .sound(at, mappings, &marked(mappings, landmarks))
+        .map(|(knob, value)| (knob.name, stepped(knob, value)))
+        .collect()
 }
 
-/// What [`sound`] says for these landmarks, for asking many times over.
+/// The same for asking many times over, and between the steps of the sliders: what moves is
+/// not to be heard going from one to the next.
 pub fn sounds<'a>(
     mappings: &'a [Mapping],
     landmarks: &[Landmark],
 ) -> impl Fn(Place) -> Vec<(KnobName, f64)> + use<'a> {
     let (chart, marks) = (Chart::of(mappings), marked(mappings, landmarks));
-    move |at| chart.sound(at, mappings, &marks)
+    move |at| {
+        let sound = chart.sound(at, mappings, &marks);
+        sound.map(|(knob, value)| (knob.name, value)).collect()
+    }
 }
 
 /// The landmarks on the map that these mappings are on, each with its place.
@@ -228,7 +240,7 @@ impl Chart {
         at: Place,
         mappings: &[Mapping],
         marks: &[(Standing, Place)],
-    ) -> Vec<(KnobName, f64)> {
+    ) -> impl Iterator<Item = (&'static Knob, f64)> {
         let mut blend = vec![0.0; mapped().count()];
         let mut all = 0.0;
         for (there, place) in marks {
@@ -245,7 +257,6 @@ impl Chart {
         mapped()
             .zip(self.carry(blend, at))
             .filter(|(knob, _)| mappings.iter().any(|m| knob.reaches(*m)))
-            .map(|(knob, up)| (knob.name, value(knob, up)))
-            .collect()
+            .map(|(knob, up)| (knob, value(knob, up)))
     }
 }

@@ -2,15 +2,27 @@
 //! along a path.
 
 use crate::params::{KNOBS, Params};
+use crate::streams::smooth;
 
-/// Frames between two looks at where the settings are: under a tenth of a second.
-const STRIDE: usize = 8;
+/// Frames between two looks at where the settings are. A line of a piece has a point as
+/// often, so nothing is heard to go in steps.
+const STRIDE: usize = 2;
+
+/// Looks that every setting is averaged over, which is a quarter of a second: a finger that
+/// jumps is heard to slide, and a voice that joins in to swell.
+const SLID: usize = 13;
+
+/// Looks by which a voice goes to its note before it can be heard, and stays on it after: as
+/// long as the slowest slide from one note to the next.
+const EARLY: usize = 12;
 
 /// The settings at every frame of a take, and how long it takes to go by with them.
 #[derive(Clone, Debug)]
 pub struct Course {
     /// One for each stride, or a single one for all.
     strides: Vec<Params>,
+    /// How many voices sing, parts of one included, as often.
+    singing: Vec<f32>,
     /// When each stride begins, and the last one ends. Empty where nothing changes.
     begins_s: Vec<f32>,
 }
@@ -18,8 +30,10 @@ pub struct Course {
 impl Course {
     /// The same throughout.
     pub fn steady(params: Params) -> Self {
+        let params = params.sane();
         Self {
-            strides: vec![params.sane()],
+            strides: vec![params],
+            singing: vec![params.voices as f32],
             begins_s: Vec::new(),
         }
     }
@@ -28,24 +42,55 @@ impl Course {
     /// through the take, 0..1, and after how many seconds of music, since the pace may have
     /// changed on the way.
     pub fn along(frames: usize, hop_s: f32, mut settings: impl FnMut(f32, f32) -> Params) -> Self {
-        let mut begins_s = vec![0.0f32];
+        let lasts = |params: &Params| STRIDE as f32 * hop_s / params.pace;
         let mut now = 0.0f32;
-        let strides: Vec<Params> = (0..frames.max(1))
+        let asked: Vec<Params> = (0..frames.max(1))
             .step_by(STRIDE)
             .map(|from| {
                 let params = settings(from as f32 / frames.max(1) as f32, now).sane();
-                now += STRIDE as f32 * hop_s / params.pace;
-                begins_s.push(now);
+                now += lasts(&params);
                 params
             })
             .collect();
-        Self { strides, begins_s }
+        let mut strides = asked.clone();
+        for knob in KNOBS {
+            let values: Vec<f32> = asked.iter().map(|p| p.get(knob.name)).collect();
+            for (params, value) in strides.iter_mut().zip(smooth(&values, SLID)) {
+                *params = params.with(knob.name, value);
+            }
+        }
+        // No voice is heard on its way to where it joins in.
+        let voices: Vec<f32> = asked.iter().map(|p| p.voices as f32).collect();
+        for (i, params) in strides.iter_mut().enumerate() {
+            let near = SLID / 2 + EARLY;
+            let about = i.saturating_sub(near)..(i + near + 1).min(asked.len());
+            params.voices = asked[about].iter().map(|p| p.voices).max().unwrap_or(0);
+        }
+        let mut begins_s = vec![0.0f32];
+        begins_s.extend(strides.iter().scan(0.0f32, |now, params| {
+            *now += lasts(params);
+            Some(*now)
+        }));
+        Self {
+            strides,
+            singing: smooth(&voices, SLID),
+            begins_s,
+        }
+    }
+
+    fn stride(&self, frame: usize) -> usize {
+        (frame / STRIDE).min(self.strides.len() - 1)
     }
 
     /// The settings at a frame.
     pub fn at(&self, frame: usize) -> &Params {
-        let last = self.strides.len() - 1;
-        &self.strides[(frame / STRIDE).min(last)]
+        &self.strides[self.stride(frame)]
+    }
+
+    /// How many voices sing at a frame: between two counts, one of them is joining in or
+    /// leaving.
+    pub fn singing(&self, frame: usize) -> f32 {
+        self.singing[self.stride(frame)]
     }
 
     pub fn is_steady(&self) -> bool {
@@ -81,7 +126,7 @@ impl Course {
         if self.is_steady() {
             return frame * hop_s / self.strides[0].pace;
         }
-        let stride = (frame.max(0.0) as usize / STRIDE).min(self.strides.len() - 1);
+        let stride = self.stride(frame.max(0.0) as usize);
         let within = frame - (stride * STRIDE) as f32;
         self.begins_s[stride] + within * hop_s / self.strides[stride].pace
     }

@@ -10,8 +10,8 @@ const lasting = (durationS: number): Arrangement => ({
   chorus: null,
   strikes: [],
   bursts: [],
-  dry: 1,
-  wet: 0,
+  dry: [1],
+  wet: [0],
 });
 
 /** A part that takes `roundS`, starting at these moments, in a piece of `durationS`. */

@@ -105,7 +105,7 @@ pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, course: &Course)
             let mine = below.map_or(mine, |b| mine.max(b + 1));
             below = Some(mine);
             lines[v][i] = ladder.note(mine);
-            gains[v][i] = gain(heard, i, v, params, 1.0);
+            gains[v][i] = gain(heard, i, v, course, 1.0);
         }
     }
 

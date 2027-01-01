@@ -240,3 +240,58 @@ fn the_texture_goes_by_as_the_clock_does() {
     let loud_s = loud.expect("it gets loud") as f32 * field.hop_s;
     assert!((loud_s - when).abs() < 0.2, "{loud_s} and not {when}");
 }
+
+#[test]
+fn a_setting_that_jumps_is_heard_to_slide() {
+    // One voice, that goes up with the front of the mouth as far as it is told to.
+    let mut vp = take(4 * SECOND);
+    common::say(&mut vp, 0..400, FRONT);
+    let course = Course::along(vp.frame.count, vp.frame.hop_s, |through, _| Params {
+        voices: 1,
+        reach: if through < 0.5 { 0.0 } else { 2.0 },
+        ..Params::default()
+    });
+    let field = score(&[Mapping::Field], &vp, &voice(), course)
+        .field
+        .expect("a texture");
+    let line = &field.voices[0];
+    let cents = |a: f32, b: f32| 1200.0 * (b / a).log2();
+    let whole = cents(line[100], line[300]);
+    assert!(whole > 900.0, "{whole} cents");
+    for (i, two) in line.windows(2).enumerate() {
+        let moved = cents(two[0], two[1]).abs();
+        assert!(moved < whole / 8.0, "{moved} of {whole} cents at {i}");
+    }
+}
+
+#[test]
+fn a_voice_swells_in_on_a_note_of_the_chord() {
+    let vp = take(4 * SECOND);
+    let (voice, drift) = (voice(), 0.0);
+    let params = |voices: usize| Params {
+        voices,
+        drift,
+        ..Params::default()
+    };
+    let course = Course::along(vp.frame.count, vp.frame.hop_s, |through, _| {
+        params(if through < 0.5 { 3 } else { 4 })
+    });
+    let field = score(&[Mapping::Tonnetz], &vp, &voice, course)
+        .field
+        .expect("a texture");
+    let joins = &field.gains[3];
+    let loudest = joins[300];
+    assert!(joins[150] == 0.0 && loudest > 0.1, "{loudest}");
+    for (i, two) in joins.windows(2).enumerate() {
+        assert!((two[1] - two[0]).abs() < loudest / 5.0, "at {i}");
+    }
+    // Where four sing, it is this note it has, and it has it from when it is first heard.
+    let all = score(&[Mapping::Tonnetz], &vp, &voice, params(4));
+    let its = all.field.expect("a texture").voices[3][300];
+    for (hz, gain) in field.voices[3].iter().zip(joins) {
+        assert!(
+            *gain < 0.01 * loudest || (hz / its - 1.0).abs() < 0.01,
+            "{hz} and not {its}"
+        );
+    }
+}

@@ -218,6 +218,15 @@ describe("moving a slider", () => {
     expect(state.query()).toBe("mapping=field");
     expect(state.canUndo()).toBe(false);
   });
+
+  it("does not come back, once taken back, when the take is opened again", () => {
+    const { state, turn } = setUp();
+    state.open("a", "mapping=field", null);
+    turn(0.4);
+    state.undo();
+    state.open("a", "", null);
+    expect(state.query()).toBe("mapping=field");
+  });
 });
 
 describe("before and now", () => {

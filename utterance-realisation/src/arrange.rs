@@ -65,9 +65,68 @@ pub struct Arrangement {
     /// The consonants.
     pub bursts: Vec<Burst>,
     /// Gain on the notes themselves and on what the room makes of them, from
-    /// [`crate::room::echoes`].
-    pub dry: f32,
-    pub wet: f32,
+    /// [`crate::room::echoes`]: one for all of it, or a curve from its beginning to its end
+    /// with its points evenly spread ([`at_share`]).
+    pub dry: Vec<f32>,
+    pub wet: Vec<f32>,
+}
+
+/// Where a curve is that goes from the beginning of something to its end, its points evenly
+/// spread, a `share` of the way through. A single point is the same throughout.
+pub fn at_share(curve: &[f32], share: f32) -> f32 {
+    let (from, to, over) = points(curve.len(), share);
+    match (curve.get(from), curve.get(to)) {
+        (Some(from), Some(to)) => from + (to - from) * over,
+        _ => 0.0,
+    }
+}
+
+/// The two points of `count` evenly spread ones that a `share` of the way through lies
+/// between, and how far it is from the one to the other.
+fn points(count: usize, share: f32) -> (usize, usize, f32) {
+    let last = count.saturating_sub(1);
+    // Of something that lasts no time at all it is no number.
+    let share = if share > 0.0 { share.min(1.0) } else { 0.0 };
+    let place = share * last as f32;
+    let from = (place as usize).min(last);
+    (from, (from + 1).min(last), place - from as f32)
+}
+
+/// What a piece is levelled by: its room, and how loud everything in it is against what the
+/// score says. One whose settings change on the way is to be as loud everywhere as it would
+/// be with the settings it has there, so it takes one of these every so often.
+#[derive(Clone, Copy, Debug)]
+pub struct Level {
+    /// From 0, close and dry, to 1, a hall.
+    space: f32,
+    /// The loudest its tones get, which its consonants go by.
+    loudest: f32,
+    /// What brings it to the loudness of every piece.
+    gain: f32,
+}
+
+impl Level {
+    /// What a score is levelled by that is the same throughout.
+    pub fn of(score: &Score) -> Self {
+        Tones::of(score, |_| score.space).level(score)
+    }
+
+    /// Some of the way from this one to another.
+    pub fn toward(self, other: Self, share: f32) -> Self {
+        // By ratio, which is how loudness is heard.
+        let between = |from: f32, to: f32| from * (to / from).powf(share);
+        Self {
+            space: self.space + (other.space - self.space) * share,
+            loudest: between(self.loudest, other.loudest),
+            gain: between(self.gain, other.gain),
+        }
+    }
+
+    /// The further off, the less of what is heard comes straight from the notes.
+    fn room(space: f32) -> (f32, f32) {
+        let space = space.clamp(0.0, 1.0);
+        (1.0 - 0.45 * space, 0.9 * space)
+    }
 }
 
 /// How long a part takes to fade where the piece ends before it does.
@@ -106,6 +165,18 @@ impl Arrangement {
     pub fn excerpt(&self, from_s: f32, seconds: f32) -> Self {
         let from = from_s.clamp(0.0, (self.duration_s - seconds).max(0.0));
         let to = (from + seconds).min(self.duration_s);
+        let levels = |curve: &[f32]| -> Vec<f32> {
+            let apart_s = self.duration_s / curve.len().saturating_sub(1).max(1) as f32;
+            let last = if curve.len() < 2 {
+                0
+            } else {
+                ((to - from) / apart_s).ceil().max(1.0) as usize
+            };
+            let at = |i: usize| from + (to - from) * i as f32 / last.max(1) as f32;
+            (0..=last)
+                .map(|i| at_share(curve, at(i) / self.duration_s))
+                .collect()
+        };
         let cut = |step_s: f32, curve: &[f32]| -> Vec<f32> {
             let last = curve.len().saturating_sub(1);
             curve
@@ -151,8 +222,8 @@ impl Arrangement {
                 })
                 .collect(),
             phases: self.phases.clone(),
-            dry: self.dry,
-            wet: self.wet,
+            dry: levels(&self.dry),
+            wet: levels(&self.wet),
         }
     }
 }
@@ -245,63 +316,132 @@ rounded!(hundredths: 100.0, thousandths: 1000.0, ten_thousandths: 10_000.0);
 
 /// Work a score out.
 pub fn arrange(score: &Score) -> Arrangement {
-    let waves = waves(&score.palette);
-    let width = WIDTH[0] + (WIDTH[1] - WIDTH[0]) * score.space;
-    // No spectrum, no tones: inventing one would put energy where the tract put
-    // none.
-    let toned = !waves.is_empty();
-    let chorus = score
-        .field
-        .as_ref()
-        .filter(|_| toned)
-        .and_then(|field| chorus(field, score, &waves, width));
-    let strikes: Vec<Strike> = score
-        .events
-        .iter()
-        .filter(|e| toned && e.hz > 0.0 && e.duration_s > 0.0)
-        .enumerate()
-        .map(|(i, e)| strike(i, e, score.detune_cents, width))
-        .collect();
+    let tones = Tones::of(score, |_| score.space);
+    let level = tones.level(score);
+    tones.arranged(score, &[level])
+}
 
-    let powers =
-        |weights: &Weights| powers(chorus.as_ref(), &strikes, &waves, score.duration_s, weights);
-    let loudest = powers(&Weights::flat())
-        .into_iter()
-        .fold(0.0f32, f32::max)
-        .sqrt();
-    // Consonants alone still sound: their own loudest stands in for the tones'.
-    let against = if loudest > 0.0 { loudest } else { 1.0 };
-    let bursts: Vec<Burst> = score
+/// The same for one whose settings change on the way, with levels from its beginning to its
+/// end, evenly spread.
+pub fn arrange_along(score: &Score, levels: &[Level]) -> Arrangement {
+    let space = |at_s: f32| level_at(levels, at_s / score.duration_s).map_or(0.0, |l| l.space);
+    Tones::of(score, space).arranged(score, levels)
+}
+
+/// The level a `share` of the way through.
+fn level_at(levels: &[Level], share: f32) -> Option<Level> {
+    let (from, to, over) = points(levels.len(), share);
+    Some(levels.get(from)?.toward(*levels.get(to)?, over))
+}
+
+/// How far to the side things sit in a room.
+fn width(space: f32) -> f32 {
+    WIDTH[0] + (WIDTH[1] - WIDTH[0]) * space
+}
+
+/// What a score sounds with, before anything is levelled.
+struct Tones {
+    waves: Vec<Vec<f32>>,
+    chorus: Option<Chorus>,
+    strikes: Vec<Strike>,
+}
+
+impl Tones {
+    /// In a room that may be another from moment to moment. The voices that sound throughout
+    /// keep the seats they have in the one it is on the whole.
+    fn of(score: &Score, space: impl Fn(f32) -> f32) -> Self {
+        let waves = waves(&score.palette);
+        // No spectrum, no tones: inventing one would put energy where the tract put
+        // none.
+        let toned = !waves.is_empty();
+        let chorus = score
+            .field
+            .as_ref()
+            .filter(|_| toned)
+            .and_then(|field| chorus(field, score, &waves, width(score.space)));
+        let strikes = score
+            .events
+            .iter()
+            .filter(|e| toned && e.hz > 0.0 && e.duration_s > 0.0)
+            .enumerate()
+            .map(|(i, e)| strike(i, e, score.detune_cents, width(space(e.start_s))))
+            .collect();
+        Self {
+            waves,
+            chorus,
+            strikes,
+        }
+    }
+
+    /// What they are levelled by, as one piece.
+    fn level(&self, score: &Score) -> Level {
+        let powers = |weights: &Weights| {
+            let chorus = self.chorus.as_ref();
+            powers(
+                chorus,
+                &self.strikes,
+                &self.waves,
+                score.duration_s,
+                weights,
+            )
+        };
+        let loudest = powers(&Weights::flat())
+            .into_iter()
+            .fold(0.0f32, f32::max)
+            .sqrt();
+        // Consonants alone still sound: their own loudest stands in for the tones'.
+        let loudest = if loudest > 0.0 { loudest } else { 1.0 };
+        let (dry, wet) = Level::room(score.space);
+        let weights = Weights::heard(dry, wet);
+        let mut heard = powers(&weights);
+        if heard.iter().all(|p| *p <= 0.0) {
+            // Nothing sustained: go by the loudest consonant.
+            let one = |b: Burst| (b.gain / noise_gain(b.hz, b.q)).powi(2) * weights.at(b.hz, b.pan);
+            let bursts = bursts(score, |_| (loudest, score.space));
+            heard.fill(bursts.map(one).fold(0.0, f32::max));
+        }
+        Level {
+            space: score.space,
+            loudest,
+            gain: loudness::gain(&heard),
+        }
+    }
+
+    fn arranged(self, score: &Score, levels: &[Level]) -> Arrangement {
+        let gains = |of: fn((f32, f32)) -> f32| -> Vec<f32> {
+            let gain = |level: &Level| level.gain * of(Level::room(level.space));
+            levels.iter().map(gain).collect()
+        };
+        let here = |at_s: f32| {
+            let level = level_at(levels, at_s / score.duration_s);
+            level.map_or((1.0, 0.0), |level| (level.loudest, level.space))
+        };
+        Arrangement {
+            duration_s: score.duration_s,
+            waves: self.waves,
+            phases: (0..HARMONICS)
+                .map(|k| ((k * k) as f32 * GOLDEN).fract())
+                .collect(),
+            chorus: self.chorus,
+            strikes: self.strikes,
+            bursts: bursts(score, here).collect(),
+            dry: gains(|(dry, _)| dry),
+            wet: gains(|(_, wet)| wet),
+        }
+    }
+}
+
+/// The consonants, given the loudest the tones get about a moment, and the room there.
+fn bursts(score: &Score, here: impl Fn(f32) -> (f32, f32)) -> impl Iterator<Item = Burst> {
+    score
         .noise
         .iter()
         .filter(|n| n.duration_s > 0.0)
         .enumerate()
-        .map(|(i, n)| burst(i, n, against * BURST_LEVEL, width))
-        .collect();
-
-    // The further off, the less of what is heard comes straight from the notes.
-    let space = score.space.clamp(0.0, 1.0);
-    let (dry, wet) = (1.0 - 0.45 * space, 0.9 * space);
-    let weights = Weights::heard(dry, wet);
-    let mut heard = powers(&weights);
-    if heard.iter().all(|p| *p <= 0.0) {
-        // Nothing sustained: go by the loudest consonant.
-        let one = |b: &Burst| (b.gain / noise_gain(b.hz, b.q)).powi(2) * weights.at(b.hz, b.pan);
-        heard.fill(bursts.iter().map(one).fold(0.0, f32::max));
-    }
-    let gain = loudness::gain(&heard);
-    Arrangement {
-        duration_s: score.duration_s,
-        waves,
-        phases: (0..HARMONICS)
-            .map(|k| ((k * k) as f32 * GOLDEN).fract())
-            .collect(),
-        chorus,
-        strikes,
-        bursts,
-        dry: gain * dry,
-        wet: gain * wet,
-    }
+        .map(move |(i, n)| {
+            let (loudest, space) = here(n.start_s);
+            burst(i, n, loudest * BURST_LEVEL, width(space))
+        })
 }
 
 impl Strike {

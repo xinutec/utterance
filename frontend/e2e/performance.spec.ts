@@ -96,7 +96,7 @@ for (const scene of scenes) {
 }
 
 test("a piece taken up halfway goes on as it would have", async ({ page }) => {
-  for (const scene of scenes.filter((s) => ["voices", "bells", "parts"].includes(s.name))) {
+  for (const scene of scenes.filter((s) => ["voices", "voices levelled on the way", "bells", "parts"].includes(s.name))) {
     const whole = await heard(page, scene);
     const rest = await heard(page, scene, { fromS: 1.1 });
     const gone = Math.round(1.1 / scene.windowS);
@@ -111,7 +111,7 @@ test("the room answers each ear with its own echo, as loudly as it is asked to",
   const { windowS } = voices;
   const dry = await heard(page, voices);
   const parts = voices.parts.map(({ plays, gain }) => ({
-    plays: { ...plays, arrangements: plays.arrangements.map((a) => ({ ...a, dry: 0, wet: 0.5 })) },
+    plays: { ...plays, arrangements: plays.arrangements.map((a) => ({ ...a, dry: [0], wet: [0.5] })) },
     gain,
   }));
   const wet = await heard(page, { ...voices, parts }, { echoS: windowS });

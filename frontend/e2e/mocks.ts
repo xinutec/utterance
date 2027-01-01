@@ -238,8 +238,8 @@ function arrangement(settings: URLSearchParams, durationS: number): Arrangement 
       gain: 0.1,
       pan: 0,
     })),
-    dry: 1,
-    wet: 0.4,
+    dry: [1],
+    wet: [0.4],
   };
 }
 

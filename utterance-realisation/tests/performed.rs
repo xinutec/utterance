@@ -43,20 +43,20 @@ fn blank_piece() -> Arrangement {
         chorus: None,
         strikes: Vec::new(),
         bursts: Vec::new(),
-        dry: 1.0,
-        wet: 0.0,
+        dry: vec![1.0],
+        wet: vec![0.0],
     }
 }
 
 /// Three voices: one gliding on the left, one swelling, one high on the right.
-fn voices(dry: f32) -> Arrangement {
+fn voices(dry: &[f32]) -> Arrangement {
     let line = |pan, hz: &[f32], gain: &[f32]| Line {
         pan,
         hz: curve(hz),
         gain: curve(gain),
     };
     Arrangement {
-        dry,
+        dry: dry.to_vec(),
         chorus: Some(Chorus {
             step_s: STEP_S,
             colour: curve(&[0.0, 0.3, 1.0, 0.6]),
@@ -156,7 +156,7 @@ fn parts() -> Piece {
     Piece {
         duration_s: 6.0,
         parts: vec![
-            part(vec![voices(1.0)], &[(0.0, 0), (2.0, 0), (4.0, 0)], 0.8),
+            part(vec![voices(&[1.0])], &[(0.0, 0), (2.0, 0), (4.0, 0)], 0.8),
             // The last of them is still sounding when the piece is over.
             part(vec![bells(), other], &[(0.5, 0), (2.9, 1), (5.3, 0)], 0.6),
         ],
@@ -204,8 +204,14 @@ fn scenes() -> Vec<Value> {
         })
     };
     vec![
-        scene("voices", 0.05, 1.0, &voices(1.0).into()),
-        scene("voices too loud to fit", 0.05, 1.0, &voices(6.0).into()),
+        scene("voices", 0.05, 1.0, &voices(&[1.0]).into()),
+        scene("voices too loud to fit", 0.05, 1.0, &voices(&[6.0]).into()),
+        scene(
+            "voices levelled on the way",
+            0.05,
+            1.0,
+            &voices(&[1.0, 0.1, 0.8]).into(),
+        ),
         scene("bells", 0.05, 1.0, &bells().into()),
         scene("consonants", 0.2, 2.0, &consonants().into()),
         scene("breath", 0.2, 2.0, &breath().into()),

@@ -5,7 +5,9 @@
 //! song slowed down five times is half an hour long, and whole it would take more
 //! memory than the server has.
 
-use crate::arrange::{Arrangement, Breath, Burst, Chorus, HARMONICS, Line, Strike, blend};
+use crate::arrange::{
+    Arrangement, Breath, Burst, Chorus, HARMONICS, Line, Strike, at_share, blend,
+};
 use crate::piece::Piece;
 use crate::room::{self, Room};
 
@@ -80,11 +82,20 @@ pub fn stretches(piece: &Piece, seconds: f32) -> impl Iterator<Item = Stereo> + 
         for part in &mut playing {
             let begins = part.start.max(from) - from;
             let notes = part.until(to);
+            let gain = |curve: &[f32]| -> Vec<f32> {
+                let gone = from + begins - part.start;
+                let share = |i: usize| (gone + i) as f32 / RATE / part.piece.duration_s;
+                (0..notes.left.len())
+                    .map(|i| part.gain * at_share(curve, share(i)))
+                    .collect()
+            };
+            let (dry, wet) = (gain(&part.piece.dry), gain(&part.piece.wet));
             for (ear, notes) in [&notes.left, &notes.right].into_iter().enumerate() {
                 let into = near[ear][begins..].iter_mut().zip(&mut far[ear][begins..]);
-                for ((near, far), x) in into.zip(notes) {
-                    *near += part.piece.dry * part.gain * x;
-                    *far += part.piece.wet * part.gain * x;
+                let gains = dry.iter().zip(&wet);
+                for (((near, far), x), (dry, wet)) in into.zip(notes).zip(gains) {
+                    *near += dry * x;
+                    *far += wet * x;
                 }
             }
         }

@@ -108,7 +108,7 @@ fn a_piece_never_reaches_full_scale() {
         .collect();
     let mut piece = arrange(&notes(3.0, vec![1.0, 0.5, 0.25], crowd));
     // Far hotter than any arrangement asks for.
-    piece.dry *= 10.0;
+    piece.dry[0] *= 10.0;
     assert!(peak(&alone(&piece)) <= 1.0);
 }
 

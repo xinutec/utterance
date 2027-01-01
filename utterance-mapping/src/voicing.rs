@@ -1,6 +1,7 @@
 //! Where the voices of a chord sit and how they move, shared by the continuous
 //! mappings so that they differ in harmony and in nothing else.
 
+use crate::course::Course;
 use crate::params::Params;
 use crate::streams::{Streams, smooth_by};
 
@@ -167,12 +168,13 @@ pub fn glide_by(cents: &[f32], hop_s: f32, smoothing: impl Fn(usize) -> f32) -> 
 
 /// How loud voice `v` is at frame `i`. The higher ones join in as the speaker gets
 /// louder and lift with a moving mouth; `weight` is any balance a mapping adds.
-pub fn gain(heard: &Streams, i: usize, v: usize, params: &Params, weight: f32) -> f32 {
+pub fn gain(heard: &Streams, i: usize, v: usize, course: &Course, weight: f32) -> f32 {
+    let params = course.at(i);
     let height = v as f32 / params.voices.saturating_sub(1).max(1) as f32;
     // By decibels more than by amplitude: ordinary speech lies fifteen below its own
     // loudest words, which is half the voices and not a sixth of them.
     let level = heard.level[i];
-    let joined = (level.powf(0.4) * params.voices as f32 - v as f32).clamp(0.0, 1.0);
+    let joined = (level.powf(0.4) * course.singing(i) - v as f32).clamp(0.0, 1.0);
     let stirred = 1.0 + params.articulation * heard.stir[i] * height;
     (level * joined * stirred * weight).max(if v == 0 { FLOOR } else { 0.0 })
 }

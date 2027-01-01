@@ -31,6 +31,7 @@ strikes: Array<Strike>,
 bursts: Array<Burst>, 
 /**
  * Gain on the notes themselves and on what the room makes of them, from
- * [`crate::room::echoes`].
+ * [`crate::room::echoes`]: one for all of it, or a curve from its beginning to its end
+ * with its points evenly spread ([`at_share`]).
  */
-dry: number, wet: number, };
+dry: Array<number>, wet: Array<number>, };

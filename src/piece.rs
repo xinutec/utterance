@@ -6,10 +6,11 @@ use utterance_mapping::course::Course;
 use utterance_mapping::mapping;
 use utterance_mapping::over::{Ground, over};
 use utterance_mapping::params::Params;
+use utterance_mapping::path::Path;
 use utterance_mapping::rounds::{Clock, Returns, Round as Turn, rounds};
 use utterance_mapping::score::Score;
 use utterance_mapping::voice::Voice;
-use utterance_realisation::arrange::arrange;
+use utterance_realisation::arrange::{Arrangement, Level, arrange, arrange_along};
 use utterance_realisation::piece::{Loop, Piece, Round, balance};
 
 use crate::error::AppError;
@@ -21,6 +22,13 @@ const LONGEST_S: f32 = 1800.0;
 
 /// Seconds between two looks at where in its take a part is.
 pub const LOOK_S: f32 = 0.25;
+
+/// How far apart a part on a path is levelled, in widths of the map. What one more voice
+/// makes of it is as much as is left between.
+const LEVELLED: f64 = 0.12;
+
+/// Places it is levelled at, at most: each costs as much as a round of it.
+const MOST_LEVELS: usize = 24;
 
 /// A piece being made: its first part, which everything else is measured by.
 pub struct Making<'a> {
@@ -38,6 +46,19 @@ struct Taken {
     /// The settings on the whole.
     params: Params,
     through: Vec<f32>,
+    /// What it is levelled by, evenly spread; nothing where that is the same throughout.
+    levels: Vec<Level>,
+}
+
+impl Taken {
+    /// What is played of it, with these notes.
+    fn arranged(&self, score: &Score) -> Arrangement {
+        if self.levels.is_empty() {
+            arrange(score)
+        } else {
+            arrange_along(score, &self.levels)
+        }
+    }
 }
 
 /// What a part plays, and where in its take it then is.
@@ -68,40 +89,95 @@ impl<'a> Reading<'a> {
         Ok(Self { part, take, voice })
     }
 
-    /// Once through, with the settings as they go. `when` says how far into the piece it
-    /// is, from how far through the take and how many seconds after its beginning.
-    fn taken(&self, when: impl Fn(f32, f32) -> f32) -> Taken {
-        let Part {
-            mappings,
-            knobs,
-            path,
-            ..
-        } = self.part;
+    fn score(&self, course: impl Into<Course>) -> Score {
+        mapping::score(&self.part.mappings, &self.take, self.voice, course)
+    }
+
+    /// How the settings go, once through. `when` says how far into the piece it is, from
+    /// how far through the take and how many seconds after its beginning.
+    fn course(&self, when: impl Fn(f32, f32) -> f32) -> Course {
+        let Part { mappings, path, .. } = self.part;
         let (count, hop_s) = (self.take.frame.count, self.take.frame.hop_s);
-        let course = path.as_ref().map_or_else(
-            || Course::steady(*knobs),
+        path.as_ref().map_or_else(
+            || Course::steady(self.part.knobs),
             |path| {
-                let along = path.along(mappings, knobs);
+                let along = path.along(mappings, &self.part.knobs);
                 Course::along(count, hop_s, |through, seconds| {
                     along(f64::from(when(through, seconds)))
                 })
             },
-        );
-        let score = mapping::score(mappings, &self.take, self.voice, course.clone());
-        let looks = (score.duration_s / LOOK_S).ceil() as usize + 1;
-        let through = (0..looks).map(|i| {
-            let frame = course.frame(i as f32 * LOOK_S, hop_s);
-            (frame / count.max(1) as f32).min(1.0)
-        });
+        )
+    }
+
+    /// Seconds once through takes.
+    fn lasts_s(&self, course: &Course) -> f32 {
+        let hop_s = self.take.frame.hop_s;
+        course.seconds(self.take.source.duration_s / hop_s, hop_s)
+    }
+
+    /// What the part is levelled by along its path, if it has one: as loud and in the same
+    /// room at every place as somebody has it who stays there.
+    fn levels(&self) -> Option<Levels<'_>> {
+        let Part { mappings, path, .. } = self.part;
+        let path = path.as_ref()?;
+        let settings = path.along(mappings, &self.part.knobs);
+        let count = (path.length() / LEVELLED).ceil() as usize + 1;
+        let count = count.min(MOST_LEVELS);
+        let far = |i: usize| path.length() * i as f64 / count.saturating_sub(1).max(1) as f64;
+        let places: Vec<f64> = (0..count).map(|i| path.when(far(i))).collect();
+        Some(Levels {
+            path,
+            each: many(&places, |when| Level::of(&self.score(settings(*when)))),
+        })
+    }
+
+    /// Once through, as its course says, and `when` as it was asked for that.
+    fn taken(
+        &self,
+        course: &Course,
+        levels: Option<&Levels<'_>>,
+        when: impl Fn(f32, f32) -> f32,
+    ) -> Taken {
+        let (count, hop_s) = (self.take.frame.count, self.take.frame.hop_s);
+        let through = |at_s: f32| (course.frame(at_s, hop_s) / count.max(1) as f32).min(1.0);
+        let score = self.score(course.clone());
+        let looks = (score.duration_s / LOOK_S).ceil() as usize;
+        let level = |levels: &Levels<'_>, i: usize| {
+            let at_s = score.duration_s * i as f32 / looks.max(1) as f32;
+            levels.at(f64::from(when(through(at_s), at_s)))
+        };
         Taken {
             params: course.mean(),
             through: if course.is_steady() {
                 Vec::new()
             } else {
-                through.collect()
+                (0..=looks).map(|i| through(i as f32 * LOOK_S)).collect()
             },
+            levels: levels
+                .map(|levels| (0..=looks).map(|i| level(levels, i)).collect())
+                .unwrap_or_default(),
             score,
         }
+    }
+}
+
+/// What a part on a path is levelled by.
+struct Levels<'a> {
+    path: &'a Path,
+    /// As far along it from each to the next.
+    each: Vec<Level>,
+}
+
+impl Levels<'_> {
+    fn at(&self, when: f64) -> Level {
+        let last = self.each.len() - 1;
+        let share = self.path.gone(when) / self.path.length().max(f64::MIN_POSITIVE);
+        let place = share * last as f64;
+        let from = (place as usize).min(last);
+        self.each[from].toward(
+            self.each[(from + 1).min(last)],
+            (place - from as f64) as f32,
+        )
     }
 }
 
@@ -114,20 +190,34 @@ impl<'a> Making<'a> {
         store: &'a Store,
     ) -> Result<Self, AppError> {
         let reading = Reading::of(id, &settings.first, voice, store)?;
-        let long_s = reading.take.source.duration_s.max(f32::MIN_POSITIVE);
+        let most = |round_s: f32| (LONGEST_S / round_s.max(f32::MIN_POSITIVE)) as u32;
         let (first, clock) = if settings.first.path.is_none() {
-            let once = reading.taken(|_, _| 0.0);
-            let round_s = once.score.duration_s;
-            let most = (LONGEST_S / round_s.max(f32::MIN_POSITIVE)) as u32;
-            let clock = Clock::even(round_s, settings.rounds.min(most));
+            let course = reading.course(|_, _| 0.0);
+            let round_s = reading.lasts_s(&course);
+            let once = reading.taken(&course, None, |_, _| 0.0);
+            let clock = Clock::even(round_s, settings.rounds.min(most(round_s)));
             (vec![once], clock)
         } else {
-            let most = (LONGEST_S / long_s) as u32;
-            let count = settings.rounds.min(most).max(1);
-            let each =
-                (0..count).map(|k| reading.taken(|through, _| (k as f32 + through) / count as f32));
-            let each: Vec<Taken> = each.collect();
-            let clock = clock(&each, long_s);
+            let levels = reading.levels();
+            let when = |round: u32, count: u32| {
+                move |through: f32, _| (round as f32 + through) / count as f32
+            };
+            let courses = |count: u32| -> Vec<Course> {
+                let rounds = 0..count;
+                rounds.map(|k| reading.course(when(k, count))).collect()
+            };
+            let mut going = courses(settings.rounds);
+            // How long it is depends on where the path goes, and that on how long it is.
+            let whole_s: f32 = going.iter().map(|c| reading.lasts_s(c)).sum();
+            if whole_s > LONGEST_S {
+                going = courses(most(whole_s / going.len() as f32).max(1));
+            }
+            let count = going.len() as u32;
+            let going: Vec<(u32, Course)> = (0..count).zip(going).collect();
+            let each = many(&going, |(k, course)| {
+                reading.taken(course, levels.as_ref(), when(*k, count))
+            });
+            let clock = clock(&each, reading.take.source.duration_s);
             (each, clock)
         };
         Ok(Self {
@@ -166,7 +256,7 @@ impl<'a> Making<'a> {
                         plays: if same { 0 } else { i },
                     })
                     .collect(),
-                arrangements: self.first.iter().map(|t| arrange(&t.score)).collect(),
+                arrangements: many(&self.first, |taken| taken.arranged(&taken.score)),
             },
             through: self.first.iter().map(|t| t.through.clone()).collect(),
             round_s: self.round_s(),
@@ -196,55 +286,68 @@ impl<'a> Making<'a> {
         };
         // Over silence there is nothing to follow.
         let ground = Ground::of(&below, below_s);
-        let count = self.clock.count();
-        let from =
-            |start_s: f32| reading.taken(|_, seconds| self.clock.rounds(start_s + seconds) / count);
         let goes = joined.part.path.is_some();
-        let once = (!goes).then(|| from(0.0));
-        let mut each: Vec<Taken> = Vec::new();
+        let when = |start_s: f32| {
+            let count = self.clock.count();
+            move |_, seconds: f32| self.clock.rounds(start_s + seconds) / count
+        };
+        let mut courses: Vec<Course> = Vec::new();
         let turns = rounds(&self.clock, joined.at, joined.returns, |start_s| {
-            once.as_ref().map_or_else(
-                || {
-                    each.push(from(start_s));
-                    each[each.len() - 1].score.duration_s
-                },
-                |once| once.score.duration_s,
-            )
+            // Without a path every one of them is the same.
+            if goes || courses.is_empty() {
+                courses.push(reading.course(when(start_s)));
+            }
+            reading.lasts_s(&courses[courses.len() - 1])
         });
+        // Which of the rounds are another than all before: it is enough to play those.
         let hundredths = |seconds: f32| (seconds * 100.0).round() as i64;
         let mut met: Vec<[i64; 2]> = Vec::new();
-        let mut played = Played {
-            plays: Loop {
-                arrangements: Vec::new(),
-                rounds: Vec::new(),
-            },
-            through: Vec::new(),
-            round_s: mean(once.iter().chain(&each).map(|t| t.score.duration_s)),
-        };
-        for (i, Turn { start_s, lasts_s }) in turns.into_iter().enumerate() {
-            let from_s = start_s.rem_euclid(below_s);
-            let here = [from_s, lasts_s].map(hundredths);
-            let known = (!goes)
-                .then(|| met.iter().position(|m| *m == here))
-                .flatten();
-            let plays = known.unwrap_or_else(|| {
-                let taken = once.as_ref().unwrap_or_else(|| &each[i]);
-                let own = taken.score.clone();
-                let score = match &ground {
-                    Some(ground) => over(own, ground, from_s, &taken.params),
-                    None => own,
-                };
-                played
-                    .plays
-                    .arrangements
-                    .push(arrange(&score).up_to(lasts_s));
-                played.through.push(taken.through.clone());
-                met.push(here);
-                met.len() - 1
+        let mut others: Vec<(&Course, Turn)> = Vec::new();
+        let mut plays = Vec::new();
+        for (i, turn) in turns.into_iter().enumerate() {
+            let here = [turn.start_s.rem_euclid(below_s), turn.lasts_s].map(hundredths);
+            let known = met.iter().position(|m| *m == here).filter(|_| !goes);
+            plays.push(Round {
+                start_s: turn.start_s,
+                plays: known.unwrap_or(others.len()),
             });
-            played.plays.rounds.push(Round { start_s, plays });
+            if known.is_none() {
+                met.push(here);
+                others.push((&courses[if goes { i } else { 0 }], turn));
+            }
         }
-        Ok(played)
+        let levels = reading.levels();
+        let once = courses
+            .first()
+            .filter(|_| !goes)
+            .map(|course| reading.taken(course, None, |_, _| 0.0));
+        let played = |taken: &Taken, Turn { start_s, lasts_s }: Turn| {
+            let from_s = start_s.rem_euclid(below_s);
+            let score = match &ground {
+                Some(ground) => over(taken.score.clone(), ground, from_s, &taken.params),
+                None => taken.score.clone(),
+            };
+            let arranged = taken.arranged(&score).up_to(lasts_s);
+            (arranged, taken.through.clone())
+        };
+        let played = many(&others, |(course, turn)| {
+            once.as_ref().map_or_else(
+                || {
+                    let when = when(turn.start_s);
+                    played(&reading.taken(course, levels.as_ref(), when), *turn)
+                },
+                |once| played(once, *turn),
+            )
+        });
+        let (arrangements, through) = played.into_iter().unzip();
+        Ok(Played {
+            plays: Loop {
+                arrangements,
+                rounds: plays,
+            },
+            through,
+            round_s: mean(courses.iter().map(|course| reading.lasts_s(course))),
+        })
     }
 
     /// All of it together.
@@ -270,6 +373,23 @@ impl<'a> Making<'a> {
             parts: playing,
         })
     }
+}
+
+/// What `make` makes of each of these, with as many hands as there are.
+fn many<T: Sync, R: Send>(of: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let hands = std::thread::available_parallelism().map_or(1, usize::from);
+    let some = of.len().div_ceil(hands).max(1);
+    std::thread::scope(|scope| {
+        let busy: Vec<_> = of
+            .chunks(some)
+            .map(|some| scope.spawn(|| some.iter().map(&make).collect::<Vec<R>>()))
+            .collect();
+        let done = busy.into_iter().map(|hand| {
+            let result = hand.join();
+            result.unwrap_or_else(|why| std::panic::resume_unwind(why))
+        });
+        done.flatten().collect()
+    })
 }
 
 /// The mean of some values.
