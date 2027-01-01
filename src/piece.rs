@@ -418,10 +418,9 @@ impl<'a> Making<'a> {
         }
     }
 
-    /// Beats a minute, where it keeps a beat.
-    pub fn tempo(&self) -> Option<f32> {
-        let beat = self.beat?;
-        Some(60.0 / (beat.place_s * IN_A_BEAT as f32))
+    /// Seconds from one beat to the next, where it keeps one: each round begins with a bar.
+    pub fn beat_s(&self) -> Option<f32> {
+        Some(self.beat?.place_s * IN_A_BEAT as f32)
     }
 }
 

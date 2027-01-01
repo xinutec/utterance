@@ -189,6 +189,7 @@ export function part(settings: URLSearchParams): Part {
     ),
     scale: [0, 316, 386, 582, 702, 884],
     tonicHz: 119.7,
+    beatS: Number(settings.get("beat") ?? 0) > 0 ? 0.6 : null,
     melody: Array.from({ length: 600 }, (_, i) => (i % 50 < 35 ? Math.round(140 + 30 * Math.sin(i / 20)) : null)),
     voiceGain: 1,
   };

@@ -26,6 +26,7 @@ const part = (roundS: number, durationS: number, starts: readonly number[]): Par
   tonicHz: 100,
   melody: [],
   through: [[]],
+  beatS: null,
   voiceGain: 1,
 });
 

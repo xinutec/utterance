@@ -22,6 +22,8 @@ import {
   Picture,
   type View,
   drawBars,
+  beatsAbout,
+  drawBeats,
   drawGlow,
   drawNight,
   drawPresent,
@@ -224,6 +226,9 @@ export class Stage {
       }));
       this.pictures = on.map(({ picture }) => picture);
       drawNight(ctx, width, height);
+      const [first] = this.shown?.parts ?? [];
+      const starts = (startS: number): number[] => this.times(startS, this.shown?.durationS ?? 0);
+      if (first) drawBeats(ctx, width, height, beatsAbout(first.look.part, starts, now, inView(width)));
       for (const { picture, at, presence } of on) picture.lay(ctx, this.view, at, presence);
       drawVeil(ctx, width, height);
       for (const { look, at, presence } of on) {
@@ -245,13 +250,7 @@ export class Stage {
     const rounds = ({ parts, durationS }: Scene, at: number, share: (look: PartLook) => number): InView[] =>
       parts.flatMap(({ look, presence }) =>
         look.part.plays.rounds.flatMap(({ startS, plays }) => {
-          // What comes round is on its way again before the end, and still in sight after it.
-          const rounds = [
-            startS,
-            ...(this.player.loops() ? [startS + durationS] : []),
-            ...(this.player.again ? [startS - durationS] : []),
-          ];
-          return rounds.flatMap((starts) => {
+          return this.times(startS, durationS).flatMap((starts) => {
             const within = at - starts;
             const lasts = Math.max(look.part.roundS, look.part.plays.arrangements[plays]?.durationS ?? 0);
             if (within < -after || within > lasts + before) return [];
@@ -269,6 +268,15 @@ export class Stage {
         ? rounds(leaving, (now * leaving.roundS) / shown.roundS, (look) => (went?.has(look) ? 0 : 1 - arrived))
         : []),
       ...rounds(shown, now, (look) => (!leaving || came?.has(look) ? 1 : arrived)),
+    ];
+  }
+
+  /** When something in the piece comes: what comes round is on its way again before the end, and still in sight after it. */
+  private times(startS: number, durationS: number): number[] {
+    return [
+      startS,
+      ...(this.player.loops() ? [startS + durationS] : []),
+      ...(this.player.again ? [startS - durationS] : []),
     ];
   }
 

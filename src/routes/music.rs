@@ -118,6 +118,9 @@ pub struct Part {
     pub melody: Vec<Option<f32>>,
     /// How long once through it is, though the piece may end before it does.
     pub round_s: f32,
+    /// Seconds from one beat of the piece to the next, where it keeps one. There are four to a
+    /// bar, and every round of the first part begins with one.
+    pub beat_s: Option<f32>,
     /// For each arrangement: how far through the recording it is, 0..1, every tenth of a
     /// second. Empty where it goes by evenly.
     #[serde(serialize_with = "millionths")]
@@ -175,6 +178,7 @@ pub async fn part(
                 .map(|hz| hz.map(|hz| (hz * 10.0).round() / 10.0))
                 .collect(),
             round_s: played.round_s,
+            beat_s: making.beat_s(),
             voice_gain: loudness::gain_to_match(&take.rms_db),
         }))
     })
@@ -310,7 +314,7 @@ pub async fn parts(
         });
         let seconds = ends.fold(0.0, f32::max) + room::LENGTH_S;
         // What somebody has to tell the program they go on in.
-        let tempo = making.tempo();
+        let tempo = making.beat_s().map(|beat_s| 60.0 / beat_s);
         let tempo = tempo.map_or_else(String::new, |tempo| format!(" {tempo:.1} bpm"));
         Ok((
             format!("{} (utterance{tempo}).zip", named(&app, &id)?),

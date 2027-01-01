@@ -1,5 +1,6 @@
 /** Drawing a moment of a piece: what sounds now, what is coming and what has been. */
 
+import type { Part } from "../../models";
 import { type Bar, type Look, type Palette, type Spark, type Star, tint } from "./look";
 
 /** Where the present is, from the left: more of what is coming than of what has been. */
@@ -70,6 +71,48 @@ export function drawGlow(
   ctx.fillStyle = light;
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
+}
+
+/** A beat in view: how many seconds before the present or after it, and whether a bar begins with it. */
+export interface Beat {
+  readonly away: number;
+  readonly bar: boolean;
+}
+
+/** Beats in a bar. The backend counts as many. */
+const IN_A_BAR = 4;
+
+/**
+ * The beats of a piece about a moment, by its first part: each of its rounds begins with a
+ * bar. `times` says when one comes that begins at a moment of the piece, which may be more
+ * than once.
+ */
+export function beatsAbout(
+  { beatS, plays }: Pick<Part, "beatS" | "plays">,
+  times: (startS: number) => readonly number[],
+  now: number,
+  { before, after }: { readonly before: number; readonly after: number },
+): Beat[] {
+  if (!beatS) return [];
+  return plays.rounds.flatMap((round) => {
+    const count = Math.round((plays.arrangements[round.plays]?.durationS ?? 0) / beatS);
+    return times(round.startS).flatMap((starts) => {
+      const from = Math.max(0, Math.ceil((now - before - starts) / beatS));
+      const to = Math.min(count - 1, Math.floor((now + after - starts) / beatS));
+      return Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => ({
+        away: starts + (from + i) * beatS - now,
+        bar: (from + i) % IN_A_BAR === 0,
+      }));
+    });
+  });
+}
+
+/** The beat: a faint line for each, and one a little plainer where a bar begins. */
+export function drawBeats(ctx: CanvasRenderingContext2D, width: number, height: number, beats: readonly Beat[]): void {
+  for (const { away, bar } of beats) {
+    ctx.fillStyle = `rgb(255 255 255 / ${bar ? 0.14 : 0.06})`;
+    ctx.fillRect(Math.round(width * PRESENT + away * PIXELS_PER_SECOND) - 0.5, 0, 1, height);
+  }
 }
 
 /** The present: a line of light. */

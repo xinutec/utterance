@@ -23,6 +23,11 @@ melody: Array<number | null>,
  */
 roundS: number, 
 /**
+ * Seconds from one beat of the piece to the next, where it keeps one. There are four to a
+ * bar, and every round of the first part begins with one.
+ */
+beatS: number | null, 
+/**
  * For each arrangement: how far through the recording it is, 0..1, every tenth of a
  * second. Empty where it goes by evenly.
  */
