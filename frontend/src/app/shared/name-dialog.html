@@ -7,7 +7,7 @@
     </mat-form-field>
   </mat-dialog-content>
   <mat-dialog-actions align="end">
-    <button matButton type="button" mat-dialog-close>Cancel</button>
+    <button matButton type="button" [mat-dialog-close]="undefined">Cancel</button>
     <button matButton="filled" type="submit" [disabled]="!name().trim()">{{ asked.action }}</button>
   </mat-dialog-actions>
 </form>

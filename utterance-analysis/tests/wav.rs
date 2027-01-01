@@ -4,7 +4,7 @@ mod common;
 
 use common::wav_bytes;
 use utterance_analysis::AnalysisError;
-use utterance_analysis::wav::decode;
+use utterance_analysis::wav::{cut, decode};
 
 /// Encode with an explicit channel count, interleaving the same signal.
 fn stereo_wav(samples: &[f32], rate: u32) -> Vec<u8> {
@@ -148,4 +148,89 @@ fn a_header_with_an_impossible_rate_is_refused() {
     for rate in [8_000, 44_100, 192_000] {
         assert!(decode(&wav_bytes(&[0.1; 800], rate)).is_ok(), "{rate} Hz");
     }
+}
+
+/// A file of every kind a recording comes in, a second long, and its samples told apart.
+fn of_every_kind() -> Vec<Vec<u8>> {
+    use hound::SampleFormat::{Float, Int};
+    let kinds = [(8, Int), (16, Int), (24, Int), (32, Int), (32, Float)];
+    kinds
+        .into_iter()
+        .flat_map(|kind| [(1, kind), (2, kind)])
+        .map(|(channels, (bits_per_sample, sample_format))| {
+            let spec = hound::WavSpec {
+                channels,
+                sample_rate: 8_000,
+                bits_per_sample,
+                sample_format,
+            };
+            let mut file = std::io::Cursor::new(Vec::new());
+            let mut writer = hound::WavWriter::new(&mut file, spec).expect("wav writer");
+            for i in 0..8_000 * i32::from(channels) {
+                let sample = (i * 7_919) % 201 - 100;
+                match sample_format {
+                    Float => writer.write_sample(sample as f32 / 128.0),
+                    Int => writer.write_sample(sample << (bits_per_sample - 8)),
+                }
+                .expect("a sample");
+            }
+            writer.finalize().expect("finalize wav");
+            file.into_inner()
+        })
+        .collect()
+}
+
+#[test]
+fn a_cut_has_the_samples_that_were_there_in_a_file_of_the_same_kind() {
+    for file in of_every_kind() {
+        let whole = decode(&file).unwrap();
+        let channels = usize::from(whole.channels);
+        let piece = decode(&cut(&file, 0.25, 0.75).unwrap()).unwrap();
+        assert_eq!(
+            (piece.sample_rate, piece.channels, piece.samples.len()),
+            (8_000, whole.channels, 4_000 * channels)
+        );
+        // All but the few it comes and goes in.
+        let inside = 40 * channels..piece.samples.len() - 40 * channels;
+        assert_eq!(
+            piece.samples[inside.clone()],
+            whole.samples[2_000 * channels..][inside]
+        );
+        for edge in [
+            &piece.samples[..channels],
+            &piece.samples[piece.samples.len() - channels..],
+        ] {
+            assert!(edge.iter().all(|x| x.abs() < 0.01), "it clicks: {edge:?}");
+        }
+    }
+}
+
+#[test]
+fn where_nothing_is_cut_off_nothing_changes() {
+    for file in of_every_kind() {
+        let whole = decode(&file).unwrap();
+        assert_eq!(
+            decode(&cut(&file, 0.0, 60.0).unwrap()).unwrap().samples,
+            whole.samples
+        );
+        let beginning = decode(&cut(&file, -1.0, 0.5).unwrap()).unwrap();
+        assert_eq!(beginning.samples[..1_000], whole.samples[..1_000]);
+        let end = decode(&cut(&file, 0.5, 1.0).unwrap()).unwrap();
+        assert_eq!(
+            end.samples[end.samples.len() - 1_000..],
+            whole.samples[whole.samples.len() - 1_000..]
+        );
+    }
+}
+
+#[test]
+fn a_cut_with_nothing_in_it_is_refused() {
+    let file = wav_bytes(&vec![0.1; 8_000], 8_000);
+    for (from, to) in [(0.5, 0.5), (0.7, 0.2), (2.0, 3.0)] {
+        assert!(matches!(cut(&file, from, to), Err(AnalysisError::Empty)));
+    }
+    assert!(matches!(
+        cut(b"not a file", 0.0, 1.0),
+        Err(AnalysisError::Decode(_))
+    ));
 }

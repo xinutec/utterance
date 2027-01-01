@@ -21,6 +21,10 @@
     <mat-icon>edit</mat-icon>
     <span>Rename the take</span>
   </button>
+  <button mat-menu-item type="button" [disabled]="!take()" (click)="trim()">
+    <mat-icon>content_cut</mat-icon>
+    <span>Trim the recording</span>
+  </button>
   <button mat-menu-item type="button" [disabled]="!take()" (click)="toggleVoice()">
     <mat-icon>record_voice_over</mat-icon>
     <span>{{ take()?.role === "calibration" ? "Stop using it as the voice" : "Use it as the voice" }}</span>

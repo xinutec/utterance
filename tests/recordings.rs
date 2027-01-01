@@ -258,3 +258,62 @@ async fn a_silent_recording_is_stored_and_plays_without_a_crash() {
     let over = format!("/api/recordings/{id}/part?part=take%3D{id}");
     app.get(&over).await.worked();
 }
+
+#[tokio::test]
+async fn a_piece_of_a_take_is_another_take_and_the_first_stays() {
+    let app = TestApp::new();
+    let id = app.take("vowel", "calibration", talking(9.0)).await;
+    let before = app.get(&format!("/api/recordings/{id}")).await.worked();
+    let cut = async |id: &str, from: f32, to: f32| {
+        let path = format!("/api/recordings/{id}/cut");
+        app.say("POST", &path, json!({ "fromS": from, "toS": to }))
+            .await
+    };
+
+    let piece = cut(&id, 1.0, 4.0).await.worked();
+    let of = piece["id"].as_str().unwrap();
+    assert_ne!(of, id);
+    assert!(
+        (piece["durationS"].as_f64().unwrap() - 3.0).abs() < 0.001,
+        "{piece}"
+    );
+    // Two of the same vowel would count twice.
+    assert_eq!(
+        (&piece["label"], &piece["role"]),
+        (&json!("vowel, cut"), &json!("material"))
+    );
+    assert_eq!(
+        app.get(&format!("/api/recordings/{id}")).await.worked(),
+        before
+    );
+    assert_eq!(
+        app.get("/api/recordings")
+            .await
+            .worked()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let part = app
+        .get(&format!("/api/recordings/{of}/part?mapping=field"))
+        .await
+        .worked();
+    assert!(part["durationS"].as_f64().unwrap() > 1.0);
+
+    // And a piece of that.
+    assert_eq!(cut(of, 0.5, 2.5).await.worked()["label"], "vowel, cut");
+
+    for (from, to, code) in [
+        (3.0, 1.0, "bad_request"),
+        (1.0, 1.1, "audio_too_short"),
+        (9.0, 12.0, "audio_empty"),
+    ] {
+        assert_eq!(
+            cut(&id, from, to).await.refused(StatusCode::BAD_REQUEST),
+            code
+        );
+    }
+    let missing = cut("0123456789abcdef", 0.0, 1.0).await;
+    assert_eq!(missing.refused(StatusCode::NOT_FOUND), "not_found");
+}

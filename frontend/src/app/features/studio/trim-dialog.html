@@ -1,0 +1,31 @@
+<h2 mat-dialog-title>Trim the recording</h2>
+<mat-dialog-content>
+  <div class="picture">
+    <canvas #canvas aria-hidden="true"></canvas>
+    @if (!ready() && !deaf()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Fetching the recording" />
+    }
+  </div>
+  <mat-slider [min]="0" [max]="endS" [step]="stepS" [disabled]="!ready() || store.busy()" [displayWith]="moment" discrete>
+    <input matSliderStartThumb aria-label="Where it begins" [value]="from()" [attr.aria-valuetext]="moment(from())" (valueChange)="begin($event)" />
+    <input matSliderEndThumb aria-label="Where it ends" [value]="to()" [attr.aria-valuetext]="moment(to())" (valueChange)="end($event)" />
+  </mat-slider>
+  <div class="said">
+    <span>{{ moment(from()) }}</span>
+    <span class="lasts">{{ moment(lasts()) }} of {{ moment(endS) }}</span>
+    <span>{{ moment(to()) }}</span>
+  </div>
+  <button matButton="tonal" type="button" class="listen" [disabled]="!ready()" (click)="toggle()">
+    <mat-icon>{{ listening() ? "stop" : "play_arrow" }}</mat-icon>
+    {{ listening() ? "Stop" : "Listen" }}
+  </button>
+  @if (deaf() ?? store.error(); as why) {
+    <p class="trouble" role="alert">{{ why }}</p>
+  } @else {
+    <p class="about">It becomes a take of its own. This one stays as it is.</p>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button matButton type="button" [mat-dialog-close]="undefined">Cancel</button>
+  <button matButton="filled" type="button" [disabled]="!ready() || !cuts() || store.busy()" (click)="cut()">Trim</button>
+</mat-dialog-actions>

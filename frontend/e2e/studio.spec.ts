@@ -804,3 +804,76 @@ test("what is saved is what is heard, whole or in parts", async ({ page }) => {
   );
   expect(await where("Download it in parts")).toBe(`/api/recordings/${TAKE.id}/parts?mapping=tonnetz&voices=7`);
 });
+
+test.describe("trimming", () => {
+  const open = async (page: Page, settings = ""): Promise<Locator> => {
+    await page.goto(`${STUDIO}${settings}`);
+    await page.getByRole("button", { name: "More for this take" }).click();
+    await page.getByRole("menuitem", { name: "Trim the recording" }).click();
+    return page.locator("app-trim-dialog");
+  };
+
+  test("a piece of a take is another one, with the same settings", async ({ page }, testInfo) => {
+    const piece = { ...TAKE, id: "dddddddddddddddd", label: "brother, take 1, cut", durationS: 20 };
+    let asked: unknown = null;
+    await page.route("**/api/recordings/*/cut", (r) => {
+      asked = r.request().postDataJSON();
+      return r.fulfill({ json: piece satisfies RecordingMeta });
+    });
+    const dialog = await open(page, "?mapping=tonnetz&voices=7");
+    await expect(dialog.getByRole("button", { name: "Listen" })).toBeEnabled();
+    await dialog.getByRole("slider", { name: "Where it begins" }).fill("2.5");
+    await dialog.getByRole("slider", { name: "Where it ends" }).fill("22.5");
+    await expect(dialog).toContainText("0:20.0 of 0:28.4");
+    await expectCleanLayout(page, testInfo, { root: "app-trim-dialog" });
+    await dialog.getByRole("button", { name: "Trim" }).click();
+    await expect(page).toHaveURL(`/take/${piece.id}?mapping=tonnetz&voices=7`);
+    expect(asked).toEqual({ fromS: 2.5, toS: 22.5 });
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+    // And back is the one it was cut from.
+    await page.goBack();
+    await expect(page).toHaveURL(`${STUDIO}?mapping=tonnetz&voices=7`);
+  });
+
+  test("what is left can be listened to, and the piece behind it is silent", async ({ page }) => {
+    const dialog = await open(page);
+    await dialog.getByRole("slider", { name: "Where it ends" }).fill("1.5");
+    await dialog.getByRole("button", { name: "Listen" }).click();
+    await expect(dialog.getByRole("button", { name: "Stop" })).toBeVisible();
+    // It stops by itself where it is cut.
+    await expect(dialog.getByRole("button", { name: "Listen" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  });
+
+  test("too little is no take, and a cut that is refused says why", async ({ page }) => {
+    await page.route("**/api/recordings/*/cut", (r) => refuse(r, 400, { code: "audio_too_short", message: "too short" }));
+    const dialog = await open(page);
+    const trim = dialog.getByRole("button", { name: "Trim" });
+    await dialog.getByRole("slider", { name: "Where it ends" }).fill("0.5");
+    await expect(trim).toBeDisabled();
+    await dialog.getByRole("slider", { name: "Where it ends" }).fill("1.5");
+    await trim.click();
+    await expect(dialog.getByRole("alert")).toHaveText("too short");
+    await expect(trim).toBeEnabled();
+  });
+});
+
+test("a take keeps its name when renaming it is called off", async ({ page }) => {
+  const sent: string[] = [];
+  await page.route(`**/api/recordings/${TAKE.id}`, (r) => {
+    sent.push(r.request().postData() ?? "");
+    return r.fulfill({ json: TAKE satisfies RecordingMeta });
+  });
+  await page.goto(STUDIO);
+  const rename = async (button: string): Promise<void> => {
+    await page.getByRole("button", { name: "More for this take" }).click();
+    await page.getByRole("menuitem", { name: "Rename the take" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: button }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  await rename("Cancel");
+  await rename("Rename");
+  await expect.poll(() => sent).toEqual([JSON.stringify({ label: TAKE.label })]);
+});

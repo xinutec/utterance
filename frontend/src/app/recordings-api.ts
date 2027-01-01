@@ -158,6 +158,13 @@ export class RecordingsApi {
       .pipe(catchError(rethrow));
   }
 
+  /** A piece of a take, from one second of it to another, as another take. */
+  cut(id: string, fromS: number, toS: number): Observable<RecordingMeta> {
+    return this.http
+      .post<RecordingMeta>(`/api/recordings/${id}/cut`, { fromS, toS })
+      .pipe(catchError(rethrow));
+  }
+
   delete(id: string): Observable<Deleted> {
     return this.http.delete<Deleted>(`/api/recordings/${id}`).pipe(catchError(rethrow));
   }
@@ -212,6 +219,10 @@ export class RecordingsApi {
     return this.http
       .delete<Kept[]>(`/api/recordings/${id}/kept/${keptAtMs}`)
       .pipe(catchError(rethrow));
+  }
+
+  sound(id: string): Observable<ArrayBuffer> {
+    return this.http.get(this.soundUrl(id), { responseType: "arraybuffer" }).pipe(catchError(rethrow));
   }
 
   /** The recording as it is played under the music. */

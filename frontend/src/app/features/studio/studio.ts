@@ -37,6 +37,7 @@ import { Stage } from "./stage";
 import { StudioState } from "./studio-state";
 import { THEATRE, Theatre } from "./theatre";
 import { Transport } from "./transport";
+import { TrimDialog, type Trimming } from "./trim-dialog";
 
 /**
  * How often the address is written at most, while a hand is moving. Written at every
@@ -177,6 +178,14 @@ export class Studio {
       .subscribe((label) => {
         if (label !== undefined) this.store.amend(take, { label });
       });
+  }
+
+  trim(): void {
+    const take = this.take();
+    if (!take) return;
+    this.player.pause();
+    const trimming: Trimming = { take, query: this.query() };
+    this.dialogs.open(TrimDialog, { data: trimming });
   }
 
   toggleVoice(): void {

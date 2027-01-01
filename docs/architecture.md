@@ -187,6 +187,9 @@ shaped, and a slider is heard as it moves.
   parts, for somebody to go on with in a program made for that: what each part plays and the
   recording it is made from, a file each, as long as each other and with the tempo in the
   name. This is a place for finding things, and not for editing them.
+- **A cut makes another take, and the one it is from stays.** What is at the ends of a
+  recording can be left out, or a phrase taken from the middle. The audio is the one thing
+  here that cannot be made again, so nothing writes over it.
 - **Before is one tap from now.** What has been changed is compared with where it was
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.

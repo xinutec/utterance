@@ -87,11 +87,7 @@ export class RecordingsStore {
     this.clearError();
     this.api.upload(wav, label, role).subscribe({
       next: (meta) => {
-        this.busy.set(false);
-        // Listed at once, so the screen it opens on knows its name.
-        this.stored.update((list) => [meta, ...list.filter((take) => take.id !== meta.id)]);
-        stored?.(meta.id);
-        this.refresh();
+        this.add(meta, stored);
       },
       error: (err: unknown) => {
         this.fail(err);
@@ -100,6 +96,28 @@ export class RecordingsStore {
         });
       },
     });
+  }
+
+  /** Make another take of a piece of one; `stored` hears its id, to go there. */
+  cut(take: RecordingMeta, fromS: number, toS: number, stored: (id: string) => void): void {
+    this.busy.set(true);
+    this.clearError();
+    this.api.cut(take.id, fromS, toS).subscribe({
+      next: (meta) => {
+        this.add(meta, stored);
+      },
+      error: (err: unknown) => {
+        this.fail(err);
+      },
+    });
+  }
+
+  /** Listed at once, so the screen it opens on knows its name. */
+  private add(meta: RecordingMeta, stored?: (id: string) => void): void {
+    this.busy.set(false);
+    this.stored.update((list) => [meta, ...list.filter((take) => take.id !== meta.id)]);
+    stored?.(meta.id);
+    this.refresh();
   }
 
   /**
