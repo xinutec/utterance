@@ -49,6 +49,7 @@ export type { Source } from "./generated/Source";
 export type { SpeakerCorner } from "./generated/SpeakerCorner";
 export type { SpeakerCorners } from "./generated/SpeakerCorners";
 export type { Strike } from "./generated/Strike";
+export type { Stretch } from "./generated/Stretch";
 export type { TelemetryEvent } from "./generated/TelemetryEvent";
 export type { Texture } from "./generated/Texture";
 export type { Verdict } from "./generated/Verdict";

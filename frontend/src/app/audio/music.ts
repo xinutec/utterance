@@ -22,7 +22,7 @@ export function durationOf([first]: Music): number {
 /** Seconds between two looks at where in its take a part is. The backend has the same. */
 const LOOK_S = 0.1;
 
-/** How far through its take a part is, 0..1, `at` seconds into one of its arrangements. */
+/** How far through what it plays of its take a part is, 0..1, `at` seconds into one of its arrangements. */
 export function throughAt(part: Part, plays: number, at: number): number {
   const looks = part.through[plays] ?? [];
   if (looks.length === 0) return Math.min(1, Math.max(0, at / part.roundS));
@@ -31,7 +31,13 @@ export function throughAt(part: Part, plays: number, at: number): number {
   return from + (to - from) * (place % 1);
 }
 
-/** The moment of an arrangement at which that much of the take has gone by. */
+/** Which second of its recording is told with a part, `at` seconds into one of its arrangements. */
+export function toldAt(part: Part, plays: number, at: number): number {
+  const { fromS, toS } = part.stretch;
+  return fromS + (toS - fromS) * throughAt(part, plays, at);
+}
+
+/** The moment of an arrangement at which that much of it has gone by. */
 function momentOf(part: Part, plays: number, share: number): number {
   const looks = part.through[plays] ?? [];
   if (looks.length === 0) return share * part.roundS;

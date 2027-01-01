@@ -126,6 +126,22 @@ fn a_take_from_an_older_analyser_is_analysed_again() {
 }
 
 #[test]
+fn what_was_added_to_the_metadata_since_is_read_from_the_voiceprint() {
+    // Which is there already: nobody waits for every take they have to be analysed again.
+    let store = TempStore::open();
+    let before = store
+        .put(&wav(1.0), "take", &a_voiceprint(), Role::Material)
+        .unwrap();
+    let dir = store.path().join(&before.id);
+    let path = dir.join("meta.json");
+    let mut meta: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    meta.as_object_mut().unwrap().remove("voice");
+    fs::write(&path, meta.to_string()).unwrap();
+    fs::remove_file(dir.join("audio.wav")).unwrap();
+    assert_eq!(store.meta(&before.id).unwrap(), before);
+}
+
+#[test]
 fn everybody_asking_at_once_after_an_upgrade_gets_an_answer() {
     // Writers shared one temporary name and took it from under each other: 53 of
     // 240 reads failed.

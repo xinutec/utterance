@@ -158,13 +158,6 @@ export class RecordingsApi {
       .pipe(catchError(rethrow));
   }
 
-  /** A piece of a take, from one second of it to another, as another take. */
-  cut(id: string, fromS: number, toS: number): Observable<RecordingMeta> {
-    return this.http
-      .post<RecordingMeta>(`/api/recordings/${id}/cut`, { fromS, toS })
-      .pipe(catchError(rethrow));
-  }
-
   delete(id: string): Observable<Deleted> {
     return this.http.delete<Deleted>(`/api/recordings/${id}`).pipe(catchError(rethrow));
   }

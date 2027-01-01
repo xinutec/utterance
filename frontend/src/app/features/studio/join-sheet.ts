@@ -15,6 +15,7 @@ import { Clock } from "../../shared/clock.pipe";
 import { NOTHING_HEARD, microphoneTrouble } from "../../shared/microphone";
 import { Recording } from "../../shared/recording";
 import { rightNow } from "../../shared/right-now";
+import { trimTo } from "./settings";
 
 /** A take that is to play over the first: as what, from where, and how it comes back. */
 export interface Joining {
@@ -94,13 +95,14 @@ export class JoinSheet {
       return;
     }
     this.sent.set(true);
-    const began = this.from + sung.silenceS;
-    const duration = this.player.durationS();
-    // Where in a round it began. The piece may have come round since the microphone opened.
-    const at = this.player.rounds(((began % duration) + duration) % duration) % 1;
     this.store.upload(sung.wav, rightNow(), "material", (id) => {
       const take = this.store.take(id);
-      if (take) this.done(take, Math.round(at * 1000) / 1000, "together");
+      if (!take) return;
+      const began = this.from + sung.silenceS + (trimTo(take.voice, take)?.fromS ?? 0);
+      const duration = this.player.durationS();
+      // Where in a round it began. The piece may have come round since the microphone opened.
+      const at = this.player.rounds(((began % duration) + duration) % duration) % 1;
+      this.done(take, Math.round(at * 1000) / 1000, "together");
     });
   }
 

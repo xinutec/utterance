@@ -398,6 +398,22 @@ daily work.
   turned, since the next moment would undo it. Touching the map ends it, one step from
   coming back.
 
+- **A trim is a setting, and not another take.** A copy cannot be taken back, loses what was
+  kept for the take, and fills the list with takes nobody made. And a phrase sung over the
+  music needs the same, so there is one way to play a stretch of a take and not two.
+
+- **Where a voice begins is told by its pitch, and only then by how loud it is.** In the
+  takes there are, the room is 22 to 43 dB below the loudest moment. A threshold that is
+  safe for a soft phrase lies below that and finds nothing to leave out; one above the room
+  cut more than a second of voice out of two takes, and was held off by every knock. But
+  music has a pitch too, and somebody who sings over a loudspeaker has it in their
+  recording. So the voice is what has a pitch and is within 20 dB of the loudest that has.
+  No take recorded here loses anything by that. With the music mixed in, chords and flow
+  are told from the singer at 20 dB below them, and bells, which are all peaks, at 30.
+
+  The recorder cannot know a pitch, and what it cuts is gone. So it leaves out next to
+  nothing, and what is played of a take is settled once it has been measured.
+
 - **A comparison is a link.** A comparison is this project's unit of evidence and
   there are two listeners in two places: passed on as instructions, they hear two
   slightly different things and disagree about a result neither heard. So what is

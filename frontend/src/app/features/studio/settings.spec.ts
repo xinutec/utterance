@@ -16,6 +16,7 @@ import {
   readAddress,
   settingsQuery,
   surprise,
+  trimTo,
   withKnob,
   withMappings,
   withPart,
@@ -56,6 +57,7 @@ const BELLS: Joined = {
   take: "5eb839cf530b5bcb",
   mapping: ["notes"],
   knobs: { drift: 0.5 },
+  trim: null,
   path: null,
   level: 0.7,
   muted: false,
@@ -126,6 +128,7 @@ describe("parseSettings", () => {
       mapping: ["tonnetz"],
       calibration: "3c42eea98f207a41",
       knobs: { bind: 0, drift: 0.5 },
+      trim: { fromS: 0.3, toS: 44.8 },
       path: [
         { when: 0, place: [0.25, 0.5] },
         { when: 1, place: [0.75, 1] },
@@ -133,9 +136,17 @@ describe("parseSettings", () => {
       level: 0.8,
       muted: true,
       rounds: 6,
-      over: [BELLS, { ...BELLS, at: 0, level: 1, returns: "together", knobs: {} }],
+      over: [BELLS, { ...BELLS, at: 0, level: 1, returns: "together", knobs: {}, trim: { fromS: 0, toS: 12 } }],
     };
     expect(parseSettings(settingsQuery(settings, KNOBS), KNOBS, MAPPINGS)).toEqual(settings);
+  });
+
+  it("plays all of a take where a link asks for no stretch of it", () => {
+    const said = (trim: string): unknown => parseSettings(`mapping=field&trim=${trim}`, KNOBS, MAPPINGS).trim;
+    expect(said("2_3.5")).toEqual({ fromS: 2, toS: 3.5 });
+    for (const nonsense of ["", "_", "3", "_3", "3_", "9_3", "3_3", "-1_4", "1_Infinity", "a_b", "1_2_3"]) {
+      expect(said(nonsense), nonsense).toBeNull();
+    }
   });
 
   it("leaves out a part of no take, and more than there can be", () => {
@@ -326,5 +337,20 @@ describe("surprise", () => {
       }),
     );
     expect(seen.size).toBeGreaterThan(30);
+  });
+});
+
+describe("trimTo", () => {
+  const take = { durationS: 20.05 };
+
+  it("says a stretch of a take in hundredths of a second, and no more than there is", () => {
+    expect(trimTo({ fromS: 1.23456, toS: 9.999 }, take)).toEqual({ fromS: 1.23, toS: 10 });
+    expect(trimTo({ fromS: 3, toS: 60 }, take)).toEqual({ fromS: 3, toS: 20.05 });
+  });
+
+  it("says nothing of all of it, or a hair less", () => {
+    expect(trimTo({ fromS: 0, toS: 20.05 }, take)).toBeNull();
+    expect(trimTo({ fromS: 0, toS: 20 }, take)).toBeNull();
+    expect(trimTo({ fromS: 0, toS: 19.9 }, take)).not.toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import {
   Component,
   type ElementRef,
   Injector,
+  ViewContainerRef,
   afterNextRender,
   computed,
   inject,
@@ -11,10 +12,11 @@ import {
 import { MatButtonModule } from "@angular/material/button";
 import { MatButtonToggleModule } from "@angular/material/button-toggle";
 import { MatIconModule } from "@angular/material/icon";
-import { Sheets } from "@xinutec/ui-scaffold";
+import { Dialogs, Sheets } from "@xinutec/ui-scaffold";
 
 import { Recorder } from "../../audio/recorder";
 import { ControlsStore } from "../../controls-store";
+import type { RecordingMeta } from "../../models";
 import { RecordingsStore } from "../../recordings-store";
 import { clock } from "../../shared/clock.pipe";
 import { JoinSheet, type Joining } from "./join-sheet";
@@ -22,6 +24,7 @@ import { type Dial, KnobRow } from "./knob-row";
 import { colourOf } from "./look";
 import { type Joined, type Manner, type PartSettings, mostRounds, parts } from "./settings";
 import { StudioState } from "./studio-state";
+import { TrimDialog, type Trimming } from "./trim-dialog";
 
 /** Rounds worth offering: there may be more, from a long part over a short one. */
 const ROUNDS = 24;
@@ -37,6 +40,8 @@ interface Row {
   readonly about: string;
   readonly colour: string;
   readonly part: PartSettings;
+  /** What it is made from, as long as there is such a take. */
+  readonly take: RecordingMeta | undefined;
   /** What the first part has no need of. */
   readonly joined: Joined | null;
   /** What it is to the first, unless it has become something else. */
@@ -62,6 +67,8 @@ interface Role {
 export class Parts {
   readonly state = inject(StudioState);
   private readonly controls = inject(ControlsStore);
+  private readonly dialogs = inject(Dialogs);
+  private readonly here = inject(ViewContainerRef);
   private readonly sheets = inject(Sheets);
   private readonly store = inject(RecordingsStore);
 
@@ -85,10 +92,12 @@ export class Parts {
     const { over } = this.state.settings();
     return parts(this.state.settings()).map((part, which) => {
       const joined = over[which - 1] ?? null;
+      const take = this.store.take(joined?.take ?? this.state.id() ?? "");
       const played = this.controls.mappings().filter((m) => part.mapping.includes(m.name));
       return {
         which,
-        name: this.store.take(joined?.take ?? this.state.id() ?? "")?.label ?? "A take",
+        name: take?.label ?? "A take",
+        take,
         about: `${played.map((m) => m.label).join(" and ")} · ${this.when(which, joined)}`,
         colour: colourOf(which),
         part,
@@ -148,6 +157,12 @@ export class Parts {
           { injector: this.injector },
         );
       });
+  }
+
+  /** Say what a part is to play of its take. */
+  trim(which: number, take: RecordingMeta): void {
+    const data: Trimming = { which, take };
+    this.dialogs.open(TrimDialog, { data, viewContainerRef: this.here });
   }
 
   /** How often a part is heard. */

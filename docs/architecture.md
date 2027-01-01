@@ -187,9 +187,10 @@ shaped, and a slider is heard as it moves.
   parts, for somebody to go on with in a program made for that: what each part plays and the
   recording it is made from, a file each, as long as each other and with the tempo in the
   name. This is a place for finding things, and not for editing them.
-- **A cut makes another take, and the one it is from stays.** What is at the ends of a
-  recording can be left out, or a phrase taken from the middle. The audio is the one thing
-  here that cannot be made again, so nothing writes over it.
+- **A take can be trimmed, and stays whole.** Which stretch of it a part plays is a setting
+  like any other: it is in the link, can be taken back, and is another for every part. What
+  was measured is cut to that stretch before anything is made of it (`Voiceprint::between`),
+  so it sounds as if no more had been recorded, and `tests/trim.rs` holds it to that by ear.
 - **Before is one tap from now.** What has been changed is compared with where it was
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.
@@ -202,7 +203,8 @@ shaped, and a slider is heard as it moves.
   speaker spoke running through them.
 - **It is a loop to sing over.** The take of a page is the first part. Another one joins
   in by a tap, or is sung while the music plays and comes back in the round where it was
-  sung. Each part is shaped by itself, with a dot of its own on the same map, and is its
+  sung. Only its voice counts: a microphone is opened early and stopped late, and with that
+  in it a phrase as long as a round would be heard in every second one. Each part is shaped by itself, with a dot of its own on the same map, and is its
   own request: turning something in one leaves the others sounding, and only the first
   changes them all, since they take their notes from it. All of them together are as
   loud as one alone, so adding a part cannot win by being louder.

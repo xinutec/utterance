@@ -8,7 +8,7 @@
  */
 
 import type { Part } from "../models";
-import { type Playing, throughAt } from "./music";
+import { type Playing, toldAt } from "./music";
 import { SAMPLE_RATE, type Telling, type Told } from "./performance";
 import { decodePcm } from "./wav";
 
@@ -174,7 +174,7 @@ export class Recordings {
     const told: Told = {
       begin: (out, plays, origin, at) => {
         const lasts = part.plays.arrangements[plays]?.durationS ?? 0;
-        const where = (seconds: number): number => sound.duration * throughAt(part, plays, seconds);
+        const where = (seconds: number): number => toldAt(part, plays, seconds);
         return new Retelling(sound, out, part.voiceGain, where, origin, at, lasts);
       },
     };

@@ -138,7 +138,6 @@ async fn uploading_and_deleting_are_gated_too() {
     for request in [
         Request::post("/api/recordings?label=x").body(Body::from(vec![0u8; 16])),
         Request::delete("/api/recordings/abc").body(Body::empty()),
-        Request::post("/api/recordings/abc/cut").body(Body::empty()),
     ] {
         let (status, body) = send(&app, request.unwrap()).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");

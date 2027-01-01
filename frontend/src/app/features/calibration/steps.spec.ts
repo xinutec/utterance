@@ -36,6 +36,7 @@ function goodTake(overrides: Partial<Fixture> = {}): RecordingDetail {
       clipped: f.clipped,
       schemaVersion: 9,
       sketch: { level: [], pitch: [] },
+      voice: { fromS: 0, toS: f.durationS },
     },
     voiceprint: {
       schemaVersion: 4,

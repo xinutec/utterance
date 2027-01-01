@@ -20,9 +20,10 @@ use utterance_realisation::{loudness, perform, room, wav};
 
 use super::{blocking, media};
 use crate::error::AppError;
-use crate::piece::Making;
+use crate::piece::{Making, trimmed};
 use crate::settings::Settings;
 use crate::state::AppState;
+use crate::stretch::Stretch;
 use crate::zip::{self, Zip};
 
 /// One mapping a render may ask for, with the label and blurb a UI offers it by.
@@ -121,8 +122,10 @@ pub struct Part {
     /// Seconds from one beat of the piece to the next, where it keeps one. There are four to a
     /// bar, and every round of the first part begins with one.
     pub beat_s: Option<f32>,
-    /// For each arrangement: how far through the recording it is, 0..1, every tenth of a
-    /// second. Empty where it goes by evenly.
+    /// What it plays of the recording.
+    pub stretch: Stretch,
+    /// For each arrangement: how far through that it is, 0..1, every tenth of a second. Empty
+    /// where it goes by evenly.
     #[serde(serialize_with = "millionths")]
     pub through: Vec<Vec<f32>>,
     /// Gain that plays the recording itself as loud as the part.
@@ -159,10 +162,13 @@ pub async fn part(
             None => (&id, &settings.first, making.first()),
         };
         let take = app.store.voiceprint(take)?;
+        let stretch = Stretch::of(own.trim, take.source.duration_s).into();
+        let take = trimmed(take, own.trim);
         let Params { notes, bind, .. } = own.knobs;
         Ok(Json(Part {
             duration_s: making.duration_s(),
             plays: played.plays,
+            stretch,
             through: played.through,
             scale: bind_scale(&voice.tuning.scale(notes), bind)
                 .iter()

@@ -38,10 +38,11 @@ export const TAKE: RecordingMeta = {
     level: Array.from({ length: 72 }, (_, i) => Math.round(50 + 45 * Math.sin(i / 5))),
     pitch: Array.from({ length: 72 }, (_, i) => (i % 9 < 6 ? Math.round(50 + 45 * Math.sin(i / 11)) : null)),
   },
+  voice: { fromS: 0.42, toS: 27.33 },
 };
 
 /** Another take, where one is to play over the first. */
-export const OTHER: RecordingMeta = { ...TAKE, id: "bbbbbbbbbbbbbbbb", label: "humming", durationS: 7 };
+export const OTHER: RecordingMeta = { ...TAKE, id: "bbbbbbbbbbbbbbbb", label: "humming", durationS: 7, voice: { fromS: 1, toS: 6 } };
 
 /** One of the vowels, which make the voice and are not listed with the takes. */
 export const VOWEL: RecordingMeta = { ...TAKE, id: "aaaaaaaaaaaaaaaa", label: "steady-ah", role: "calibration" };
@@ -165,12 +166,18 @@ export const WHOLE_TABLE: Controls = { ...CONTROLS, knobs: real.knobs, moods: re
 const FIRST_S = 24;
 const OTHER_S = 7;
 
+/** Seconds once through a take takes as these settings have it, or through a stretch of it. */
+function lasts(settings: URLSearchParams, wholeS: number): number {
+  const [from = 0, to = wholeS] = (settings.get("trim")?.split("_") ?? []).map(Number);
+  return (to - from) / Number(settings.get("pace") ?? 1);
+}
+
 /** The part some settings ask for: what sings and what rings, for how long and how often. */
 export function part(settings: URLSearchParams): Part {
   const nested = settings.get("part");
   const own = nested === null ? settings : new URLSearchParams(nested);
-  const firstS = FIRST_S / Number(settings.get("pace") ?? 1);
-  const roundS = nested === null ? firstS : OTHER_S / Number(own.get("pace") ?? 1);
+  const firstS = lasts(settings, FIRST_S);
+  const roundS = nested === null ? firstS : lasts(own, OTHER_S);
   const goes = own.has("path");
   const durationS = firstS * Number(settings.get("rounds") ?? 1);
   const everyS = own.get("returns") === "freely" ? roundS : firstS * Math.ceil(roundS / firstS);
@@ -184,6 +191,8 @@ export function part(settings: URLSearchParams): Part {
       arrangements: Array.from({ length: goes ? times : 1 }, () => arrangement(own, roundS)),
       rounds: Array.from({ length: times }, (_, i) => ({ startS: joinsS + i * everyS, plays: goes ? i : 0 })),
     },
+    // All of the hum there is for every recording.
+    stretch: { fromS: 0, toS: 3 },
     through: Array.from({ length: goes ? times : 1 }, () =>
       goes ? Array.from({ length: Math.ceil(10 * roundS) + 1 }, (_, i) => Math.min(1, i / (10 * roundS))) : [],
     ),

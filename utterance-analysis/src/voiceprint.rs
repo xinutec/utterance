@@ -3,9 +3,13 @@
 //! kept as a fixture and plotted without the analyser. No notes, no scale, no
 //! beat: those are the mapping layer's decisions.
 
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 use crate::frame::Frame;
+use crate::stats::quantile;
+use crate::texture::Texture;
 
 /// Identifies the analyser. **Bump it for any change that alters the output —
 /// the algorithm as much as the shape**: a shape change fails on deserialise, an
@@ -140,5 +144,84 @@ pub struct Voiceprint {
     /// — for the recording as a whole, not per frame.
     pub partials: crate::partials::Partials,
     /// The shape of the noise, per frame — mostly interesting where unvoiced.
-    pub texture: crate::texture::Texture,
+    pub texture: Texture,
+}
+
+/// How far below the loudest of a voice, in decibels, what has a pitch still is that voice.
+/// What is softer is the music somebody sings over, out of a loudspeaker.
+const SOFT_DB: f32 = 20.0;
+
+impl Voiceprint {
+    /// Where the voice is in it, in seconds: from its first pitch to its last, or all of it
+    /// where there is none. Not by how loud it is alone: a room is at times as loud as the end
+    /// of a phrase, and a hand on its way to a button is louder.
+    pub fn voice_s(&self) -> Range<f32> {
+        let sung = self.pitch.hz.iter().zip(&self.rms_db);
+        let sung: Vec<(usize, f32)> = (sung.enumerate())
+            .filter_map(|(frame, (hz, db))| hz.map(|_| (frame, *db)))
+            .collect();
+        let levels: Vec<f32> = sung.iter().map(|(_, db)| *db).collect();
+        let limit = quantile(&levels, 0.99).unwrap_or_default() - SOFT_DB;
+        let mut voice = (sung.iter()).filter(|(_, db)| *db >= limit);
+        let at = |frame: usize| Frame(frame).time_s(self.frame.hop_s);
+        match (voice.next(), voice.next_back()) {
+            (Some((first, _)), Some((last, _))) => at(*first)..at(last + 1),
+            _ => 0.0..self.source.duration_s,
+        }
+    }
+
+    /// A stretch of it, in seconds, as if no more than that had been recorded. But what was
+    /// measured of all of it at once, like its spectrum, stays what it is.
+    pub fn between(&self, stretch: Range<f32>) -> Self {
+        let FrameGrid { hop_s, count, .. } = self.frame;
+        let long_s = self.source.duration_s;
+        let (from_s, to_s) = (stretch.start.clamp(0.0, long_s), stretch.end.min(long_s));
+        let frame = |seconds: f32| ((seconds / hop_s).round() as usize).min(count);
+        let from = frame(from_s);
+        // The last frame is no whole one.
+        let to = if to_s < long_s { frame(to_s) } else { count }.max(from);
+        let onsets = self.events.onset_frames.iter();
+        let onset_frames: Vec<Frame> = onsets
+            .filter(|onset| (from..to).contains(&onset.0))
+            .map(|onset| Frame(onset.0 - from))
+            .collect();
+        Self {
+            schema_version: self.schema_version,
+            source: Source {
+                duration_s: (to_s - from_s).max(0.0),
+                ..self.source.clone()
+            },
+            frame: FrameGrid {
+                count: to - from,
+                ..self.frame.clone()
+            },
+            pitch: Pitch {
+                hz: some(&self.pitch.hz, from, to),
+                aperiodicity: some(&self.pitch.aperiodicity, from, to),
+                high_band_aperiodicity: some(&self.pitch.high_band_aperiodicity, from, to),
+            },
+            formants: Formants {
+                f1: some(&self.formants.f1, from, to),
+                f2: some(&self.formants.f2, from, to),
+                f3: some(&self.formants.f3, from, to),
+            },
+            rms_db: some(&self.rms_db, from, to),
+            events: Events {
+                flux: some(&self.events.flux, from, to),
+                onset_times_s: onset_frames.iter().map(|f| f.time_s(hop_s)).collect(),
+                onset_frames,
+            },
+            partials: self.partials.clone(),
+            texture: Texture {
+                centroid_hz: some(&self.texture.centroid_hz, from, to),
+                flatness: some(&self.texture.flatness, from, to),
+                tilt_db_per_octave: some(&self.texture.tilt_db_per_octave, from, to),
+            },
+        }
+    }
+}
+
+/// The values of some frames of a series.
+fn some<T: Clone>(all: &[T], from: usize, to: usize) -> Vec<T> {
+    all.iter().skip(from).take(to - from).cloned().collect()
 }

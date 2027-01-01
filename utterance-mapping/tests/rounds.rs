@@ -1,6 +1,6 @@
 //! When the parts of a piece come round.
 
-use utterance_mapping::rounds::{Clock, Returns, Round, rounds};
+use utterance_mapping::rounds::{Clock, Length, Returns, Round, rounds};
 
 /// Four rounds of ten seconds, and a part this long over them.
 fn over(own_s: f32, at: f32, returns: Returns) -> Vec<(f32, f32)> {
@@ -35,8 +35,28 @@ fn a_part_that_returns_together_waits_for_the_first() {
 
 #[test]
 fn a_hand_that_stops_a_little_late_has_not_sung_two_rounds() {
-    assert_eq!(over(10.1, 0.0, Returns::Together).len(), 4);
-    assert_eq!(over(10.4, 0.0, Returns::Together).len(), 2);
+    assert_eq!(over(10.4, 0.0, Returns::Together).len(), 4);
+    assert_eq!(over(10.7, 0.0, Returns::Together).len(), 2);
+    // However late: the round is over when the voice is, and what comes after it is cut off.
+    let sung = |voice_s: f32| {
+        let length = |_| Length {
+            own_s: 14.0,
+            voice_s,
+        };
+        rounds(&Clock::even(10.0, 4), 0.0, Returns::Together, length)
+    };
+    assert_eq!(sung(9.8).len(), 4);
+    assert!(sung(9.8).iter().all(|round| round.lasts_s <= 10.0));
+    // But no more of the voice than that.
+    assert_eq!(sung(10.7).len(), 2);
+    assert!(sung(10.7).iter().all(|round| round.lasts_s >= 14.0));
+}
+
+#[test]
+fn a_short_round_forgives_less() {
+    let over = |own_s: f32| rounds(&Clock::even(2.0, 4), 0.0, Returns::Together, |_| own_s);
+    assert_eq!(over(2.08).len(), 4);
+    assert_eq!(over(2.3).len(), 2);
 }
 
 #[test]

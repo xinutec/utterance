@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use utterance_analysis::voiceprint::{SCHEMA_VERSION, Voiceprint};
 
 use crate::sketch::Sketch;
+use crate::stretch::Stretch;
 
 /// What a recording is *for* — not who owns it; there is one user. The store
 /// holds other people's singing to render beside the speaker's own vowels, and
@@ -32,6 +33,9 @@ pub enum Role {
     #[default]
     Material,
 }
+
+/// Seconds left about a voice, for what it begins and ends with that has no pitch.
+const AROUND_S: f32 = 0.25;
 
 /// What we know about a recording without opening its voiceprint.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,12 +70,20 @@ pub struct RecordingMeta {
     pub schema_version: u32,
     /// The take at a glance, to draw in a list.
     pub sketch: Sketch,
+    /// Where the voice is in it, and a little about it. Before and after it a hand is on its
+    /// way to a button.
+    pub voice: Stretch,
 }
 
 impl RecordingMeta {
     /// What a voiceprint says about a take, with what no voiceprint knows.
     fn of(voiceprint: &Voiceprint, told: Told) -> Self {
+        let voice = voiceprint.voice_s();
         Self {
+            voice: Stretch {
+                from_s: (voice.start - AROUND_S).max(0.0),
+                to_s: (voice.end + AROUND_S).min(voiceprint.source.duration_s),
+            },
             id: told.id,
             label: told.label,
             created_at_ms: told.created_at_ms,
@@ -231,17 +243,15 @@ impl Store {
             .or_else(|_| self.in_turn(id, || self.rebuild(id)))
     }
 
-    /// Analyse a take again, unless whoever had the turn before just did.
+    /// Write the metadata again, unless whoever had the turn before just did: from the
+    /// voiceprint if the current analyser wrote that, and else from the audio.
     fn rebuild(&self, id: &str) -> Result<RecordingMeta, StoreError> {
         if let Ok(meta) = self.current_meta(id) {
             return Ok(meta);
         }
-        let voiceprint =
-            utterance_analysis::analyse_wav(&self.audio(id)?).map_err(|e| StoreError::Corrupt {
-                id: id.to_string(),
-                detail: e.to_string(),
-            })?;
-        tracing::info!("re-analysing {id} for schema v{SCHEMA_VERSION}");
+        let held = self.read_json(id, VOICEPRINT).ok();
+        let held = held.filter(|held: &Voiceprint| held.schema_version == SCHEMA_VERSION);
+        let voiceprint = held.map_or_else(|| self.analyse(id), Ok)?;
         let told = self.told(id).unwrap_or_else(|| Told {
             id: id.to_string(),
             label: id.to_string(),
@@ -253,6 +263,14 @@ impl Store {
         write_json(&dir.join(VOICEPRINT), &voiceprint)?;
         write_json(&dir.join(META), &meta)?;
         Ok(meta)
+    }
+
+    fn analyse(&self, id: &str) -> Result<Voiceprint, StoreError> {
+        tracing::info!("re-analysing {id} for schema v{SCHEMA_VERSION}");
+        utterance_analysis::analyse_wav(&self.audio(id)?).map_err(|e| StoreError::Corrupt {
+            id: id.to_string(),
+            detail: e.to_string(),
+        })
     }
 
     /// What was known about a take, read loosely: the stored metadata may be from

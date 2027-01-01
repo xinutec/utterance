@@ -296,7 +296,8 @@ describe("parts", () => {
   const LAYERED = `mapping=field&rounds=6&part=${encodeURIComponent("take=b&mapping=notes&level=0.7")}`;
   const FIRST = "mapping=field&rounds=6";
   const SECOND = `${FIRST}&part=${encodeURIComponent("take=b&mapping=notes")}`;
-  const take = { id: "c", durationS: 30 } as unknown as RecordingMeta;
+  /** Somebody who sings from the third second to the thirty-third, and is slow to stop. */
+  const take = { id: "c", durationS: 41, voice: { fromS: 3, toS: 33 } } as unknown as RecordingMeta;
 
   function playing() {
     const all = setUp();
@@ -351,10 +352,29 @@ describe("parts", () => {
     state.join(take, BELLS, { at: 0.4, returns: "together" });
     expect(state.selected()).toBe(2);
     expect(state.value(SPACE)).toBe(0.8);
-    expect(state.settings().over[1]).toMatchObject({ take: "c", at: 0.4, returns: "together", mapping: ["notes"] });
+    const as = { take: "c", at: 0.4, returns: "together", mapping: ["notes"], trim: take.voice };
+    expect(state.settings().over[1]).toMatchObject(as);
     state.undo();
     expect(state.settings().over).toHaveLength(1);
     expect(state.selected()).toBe(1);
+  });
+
+  it("plays as much of its take as it is told to, and can be told otherwise", () => {
+    const { state } = playing();
+    const trims = (): unknown[] => [state.settings().trim, state.settings().over[0]?.trim];
+    state.trim(1, { fromS: 2, toS: 5 });
+    state.trim(0, { fromS: 1, toS: 9 });
+    expect(trims()).toEqual([{ fromS: 1, toS: 9 }, { fromS: 2, toS: 5 }]);
+    // A mood is how it is played, and not what.
+    state.select(1);
+    state.pickUp(state.read(BELLS.settings));
+    expect(trims()).toEqual([{ fromS: 1, toS: 9 }, { fromS: 2, toS: 5 }]);
+    state.trim(0, null);
+    expect(trims()[0]).toBeNull();
+    state.undo();
+    state.undo();
+    state.undo();
+    expect(trims()).toEqual([null, { fromS: 2, toS: 5 }]);
   });
 
   it("keeps the beat there is, when it joins in", () => {

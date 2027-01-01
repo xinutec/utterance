@@ -63,6 +63,12 @@
               <mat-button-toggle value="freely">In its own time</mat-button-toggle>
             </mat-button-toggle-group>
           }
+          @if (row.take; as take) {
+            <button matButton type="button" class="trim" (click)="trim(row.which, take)">
+              <mat-icon>content_cut</mat-icon>
+              Trim the recording
+            </button>
+          }
         }
       </li>
     }

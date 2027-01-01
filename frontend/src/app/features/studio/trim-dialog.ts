@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   type ElementRef,
+  type WritableSignal,
   computed,
   inject,
   signal,
@@ -14,26 +15,27 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from "@angular/materia
 import { MatIconModule } from "@angular/material/icon";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatSliderModule } from "@angular/material/slider";
-import { Router } from "@angular/router";
 
 import { Excerpt } from "../../audio/excerpt";
-import { SAMPLE_RATE } from "../../audio/performance";
-import { decodePcm, heardIn } from "../../audio/wav";
+import { Player } from "../../audio/player";
+import { decodePcm } from "../../audio/wav";
 import type { RecordingMeta } from "../../models";
 import { RecordingsApi } from "../../recordings-api";
-import { RecordingsStore, explain } from "../../recordings-store";
+import { explain } from "../../recordings-store";
 import { paintCanvas } from "../../shared/canvas";
 import { clock } from "../../shared/clock.pipe";
+import { parts, trimTo } from "./settings";
+import { StudioState } from "./studio-state";
 
-/** How finely it can be cut: in so many steps a second. And the least that can be left, in seconds. */
+/** How finely it can be trimmed: in so many steps a second. And the least that can be left, in seconds. */
 const STEPS = 10;
 const LEAST_S = 1;
 
 /** How much is heard of the end, when it is the end that was moved. */
 const ENDING_S = 2;
 
-/** Bars across the picture. */
-const BARS = 120;
+/** Bars across the picture: fine enough to see a pause between two words. */
+const BARS = 240;
 
 /** The loudest moment in each of so many equal stretches, against the loudest of all. */
 export function outline(samples: Float32Array, bars: number): number[] {
@@ -45,13 +47,13 @@ export function outline(samples: Float32Array, bars: number): number[] {
   return tops.map((bar) => bar / top);
 }
 
-/** A take to cut, and the settings to hear what is left of it with. */
+/** A part of the piece, and the take it is made from. */
 export interface Trimming {
+  readonly which: number;
   readonly take: RecordingMeta;
-  readonly query: string;
 }
 
-/** What to keep of a take, chosen by eye and by ear. It goes to the take it makes. */
+/** What a part is to play of its take, chosen by eye and by ear. Opened from a page with a piece. */
 @Component({
   selector: "app-trim-dialog",
   templateUrl: "./trim-dialog.html",
@@ -63,21 +65,28 @@ export interface Trimming {
 })
 export class TrimDialog {
   private readonly trimming = inject<Trimming>(MAT_DIALOG_DATA);
-  readonly take = this.trimming.take;
-  readonly store = inject(RecordingsStore);
+  private readonly state = inject(StudioState);
   private readonly dialog = inject<MatDialogRef<TrimDialog>>(MatDialogRef);
-  private readonly router = inject(Router);
+
+  private readonly take = this.trimming.take;
+  private readonly now = parts(this.state.settings())[this.trimming.which]?.trim ?? null;
 
   readonly stepS = 1 / STEPS;
   /** The last step there is, or a hair before one that rounding took away. */
   readonly endS = Math.floor(this.take.durationS * STEPS + 0.01) / STEPS;
-  readonly from = signal(0);
-  readonly to = signal(this.endS);
+  // Where it is trimmed already, or else about the voice: most often that is all there is to do.
+  private readonly start = this.now ?? this.take.voice;
+  readonly from = signal(Math.floor(this.start.fromS * STEPS + 0.01) / STEPS);
+  readonly to = signal(Math.min(this.endS, Math.ceil(this.start.toS * STEPS - 0.01) / STEPS));
   readonly lasts = computed(() => this.to() - this.from());
-  /** Whether there would be anything to do. */
-  readonly cuts = computed(
-    () => this.lasts() >= LEAST_S - this.stepS / 2 && (this.from() > 0 || this.to() < this.endS),
-  );
+
+  private readonly trim = computed(() => trimTo({ fromS: this.from(), toS: this.to() }, this.take));
+  /** Whether it would be another than it is now, and enough to make music of. */
+  readonly changes = computed(() => {
+    const [now, then] = [this.now, this.trim()];
+    const same = now?.fromS === then?.fromS && now?.toS === then?.toS;
+    return !same && this.lasts() > LEAST_S - this.stepS / 2;
+  });
 
   readonly ready = signal(false);
   readonly listening = signal(false);
@@ -90,7 +99,7 @@ export class TrimDialog {
   private frame = 0;
 
   constructor() {
-    this.store.clearError();
+    inject(Player).pause();
     inject(RecordingsApi)
       .sound(this.take.id)
       .pipe(takeUntilDestroyed())
@@ -104,13 +113,14 @@ export class TrimDialog {
       });
 
     paintCanvas(this.canvas, ({ ctx, width, height, theme }) => {
-      const bars = this.bars();
+      const [bars, from, to] = [this.bars(), this.from(), this.to()];
       const each = width / Math.max(1, bars.length);
       bars.forEach((loud, i) => {
         const seconds = ((i + 0.5) / bars.length) * this.take.durationS;
+        const played = seconds >= from && seconds <= to;
         const tall = Math.max(1, loud * height);
-        ctx.fillStyle = seconds >= this.from() && seconds <= this.to() ? theme.accent : theme.muted;
-        ctx.globalAlpha = seconds >= this.from() && seconds <= this.to() ? 1 : 0.4;
+        ctx.fillStyle = played ? theme.accent : theme.muted;
+        ctx.globalAlpha = played ? 1 : 0.4;
         ctx.fillRect(i * each, (height - tall) / 2, each * 0.7, tall);
       });
       const at = this.at();
@@ -134,11 +144,12 @@ export class TrimDialog {
     }
     this.excerpt = new Excerpt(samples);
     this.bars.set(outline(samples, BARS));
-    // To begin with, what comes before the voice and after it is left out.
-    const heard = heardIn(samples, SAMPLE_RATE);
-    this.from.set(Math.floor((heard.from / SAMPLE_RATE) * STEPS) / STEPS);
-    this.to.set(Math.min(this.endS, Math.ceil((heard.to / SAMPLE_RATE) * STEPS) / STEPS));
     this.ready.set(true);
+  }
+
+  /** Material says where a handle is when it is let go; this is on the way there. */
+  drag(end: WritableSignal<number>, event: Event): void {
+    if (event.target instanceof HTMLInputElement) end.set(event.target.valueAsNumber);
   }
 
   begin(seconds: number): void {
@@ -185,17 +196,9 @@ export class TrimDialog {
     this.at.set(null);
   }
 
-  cut(): void {
-    this.hush();
-    // What is left over after the last step belongs to an end that was not moved.
-    const to = this.to() < this.endS ? this.to() : this.take.durationS;
-    this.store.cut(this.take, this.from(), to, (id) => {
-      // In the place this dialog has in the history, or closing it would go back from there.
-      // From the new take, back is the one it was cut from.
-      void this.router.navigateByUrl(`/take/${id}?${this.trimming.query}`, { replaceUrl: true }).then(() => {
-        this.dialog.close();
-      });
-    });
+  done(): void {
+    this.state.trim(this.trimming.which, this.trim());
+    this.dialog.close();
   }
 
   /** A moment of it as the clock has it, and tenths. */

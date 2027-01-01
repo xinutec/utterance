@@ -24,9 +24,28 @@ pub struct Round {
     pub lasts_s: f32,
 }
 
-/// How much longer than a round of the first part something may be and still fit in it,
-/// as a share: a hand stops a recording late.
-const LATE: f32 = 0.02;
+/// How long a part takes from where it begins, in seconds.
+#[derive(Clone, Copy, Debug)]
+pub struct Length {
+    /// Once through it.
+    pub own_s: f32,
+    /// Until the last of its voice: a hand stops a recording late.
+    pub voice_s: f32,
+}
+
+impl From<f32> for Length {
+    /// Of something that sounds to its end.
+    fn from(own_s: f32) -> Self {
+        let voice_s = own_s;
+        Self { own_s, voice_s }
+    }
+}
+
+/// How much later than a round of the first part a voice may end and still fit in it, in
+/// seconds and as a share of the round. What is lost is the end of a last note, as the
+/// same begins again: better than to be heard every second round.
+const LATE_S: f32 = 0.5;
+const LATE: f32 = 0.05;
 
 /// Shortest part there is, in seconds: a shorter one would come round without end.
 const SHORTEST_S: f32 = 0.5;
@@ -88,19 +107,19 @@ impl Clock {
     }
 }
 
-/// When a part plays that joins `at` rounds of the first one in. How long once through it
-/// takes may depend on when that begins: `own_s` says.
+/// When a part plays that joins `at` rounds of the first one in. How long it takes may
+/// depend on when that begins: `length` says.
 ///
 /// The piece begins again when it is over, and so does the part: what still sounds then
 /// has until the part joins in again.
-pub fn rounds(
+pub fn rounds<L: Into<Length>>(
     clock: &Clock,
     at: f32,
     returns: Returns,
-    mut own_s: impl FnMut(f32) -> f32,
+    mut length: impl FnMut(f32) -> L,
 ) -> Vec<Round> {
     let whole_s = clock.whole_s();
-    let late_s = LATE * whole_s / clock.count();
+    let late_s = LATE_S.min(LATE * whole_s / clock.count());
     // By rounds and not by seconds, or sums of them would drift.
     let mut from = at.max(0.0).rem_euclid(clock.count());
     let joins_s = clock.seconds(from);
@@ -110,10 +129,11 @@ pub fn rounds(
         if start_s >= whole_s - 0.01 {
             return None;
         }
-        let own_s = own_s(start_s).max(SHORTEST_S);
+        let Length { own_s, voice_s } = length(start_s).into();
+        let own_s = own_s.max(SHORTEST_S);
         let next_s = match returns {
             Returns::Together => {
-                let over = |rounds: &f32| clock.seconds(*rounds) - start_s >= own_s - late_s;
+                let over = |rounds: &f32| clock.seconds(*rounds) - start_s >= voice_s - late_s;
                 let next = (1..=u16::MAX).map(|n| from + f32::from(n)).find(over);
                 from = next.unwrap_or(from);
                 next.map_or(f32::INFINITY, |rounds| clock.seconds(rounds))

@@ -5,7 +5,7 @@ import { EMPTY, catchError, debounceTime, forkJoin, map, of, switchMap } from "r
 import type { Music } from "../../audio/music";
 import { Player } from "../../audio/player";
 import { ControlsStore } from "../../controls-store";
-import type { Kept, Knob, Mapping, MoodChoice, Noticed, Part, RecordingMeta, Returns } from "../../models";
+import type { Kept, Knob, Mapping, MoodChoice, Noticed, Part, RecordingMeta, Returns, Stretch } from "../../models";
 import { ApiError, RecordingsApi } from "../../recordings-api";
 import { explain } from "../../recordings-store";
 import { Feedback } from "../../shared/feedback";
@@ -26,6 +26,7 @@ import {
   parts,
   settingsQuery,
   surprise,
+  trimTo,
   withJoined,
   withKnob,
   withMappings,
@@ -440,7 +441,8 @@ export class StudioState {
 
   /**
    * Have another take play over the first, and shape it next: in a role, from `at` rounds
-   * in, either with every round or in its own time.
+   * in, either with every round or in its own time. Only its voice: what is before that and
+   * after it would keep it from coming round in time.
    */
   join(take: RecordingMeta, role: MoodChoice, { at, returns }: { at: number; returns: Returns }): void {
     const settings = this.settings();
@@ -448,16 +450,25 @@ export class StudioState {
     // Whoever joins in keeps the beat there is.
     const { beat } = settings.knobs;
     const knobs = beat === undefined ? own : { ...own, beat };
-    const joined: Joined = { take: take.id, mapping, knobs, path: null, level: JOINS_AT, muted: false, at, returns };
+    const plain = { path: null, level: JOINS_AT, muted: false };
+    const joined: Joined = { ...plain, take: take.id, mapping, knobs, trim: trimTo(take.voice, take), at, returns };
     // For all of it to be heard, or for long enough to meet the first in many places.
+    const { fromS, toS } = take.voice;
     const roundS = this.music()?.[0].part.roundS ?? take.durationS;
-    const least = Math.ceil((returns === "freely" ? LONG_S : take.durationS) / roundS);
+    const least = Math.ceil((returns === "freely" ? LONG_S : toS - fromS) / roundS);
     this.step({
       ...settings,
       rounds: Math.min(mostRounds(roundS), Math.max(settings.rounds, least)),
       over: [...settings.over, joined],
     });
     this.chosen.set(settings.over.length + 1);
+  }
+
+  /** Have a part play only a stretch of its take, or all of it. */
+  trim(which: number, trim: Stretch | null): void {
+    this.step(withPart(this.settings(), which, (part) => ({ ...part, trim })));
+    // To hear it from where it begins now.
+    this.player.seek(0);
   }
 
   /** Take a part out again. By itself the first has no need to come round. */

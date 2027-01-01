@@ -6,9 +6,21 @@
       <mat-progress-bar mode="indeterminate" aria-label="Fetching the recording" />
     }
   </div>
-  <mat-slider [min]="0" [max]="endS" [step]="stepS" [disabled]="!ready() || store.busy()" [displayWith]="moment" discrete>
-    <input matSliderStartThumb aria-label="Where it begins" [value]="from()" [attr.aria-valuetext]="moment(from())" (valueChange)="begin($event)" />
-    <input matSliderEndThumb aria-label="Where it ends" [value]="to()" [attr.aria-valuetext]="moment(to())" (valueChange)="end($event)" />
+  <mat-slider [min]="0" [max]="endS" [step]="stepS" [disabled]="!ready()" [displayWith]="moment">
+    <input
+      matSliderStartThumb
+      aria-label="Where it begins"
+      [value]="from()"
+      (input)="drag(from, $event)"
+      (valueChange)="begin($event)"
+    />
+    <input
+      matSliderEndThumb
+      aria-label="Where it ends"
+      [value]="to()"
+      (input)="drag(to, $event)"
+      (valueChange)="end($event)"
+    />
   </mat-slider>
   <div class="said">
     <span>{{ moment(from()) }}</span>
@@ -19,13 +31,13 @@
     <mat-icon>{{ listening() ? "stop" : "play_arrow" }}</mat-icon>
     {{ listening() ? "Stop" : "Listen" }}
   </button>
-  @if (deaf() ?? store.error(); as why) {
+  @if (deaf(); as why) {
     <p class="trouble" role="alert">{{ why }}</p>
   } @else {
-    <p class="about">It becomes a take of its own. This one stays as it is.</p>
+    <p class="about">Only this much of it is played. The recording stays whole.</p>
   }
 </mat-dialog-content>
 <mat-dialog-actions align="end">
   <button matButton type="button" [mat-dialog-close]="undefined">Cancel</button>
-  <button matButton="filled" type="button" [disabled]="!ready() || !cuts() || store.busy()" (click)="cut()">Trim</button>
+  <button matButton="filled" type="button" [disabled]="!ready() || !changes()" (click)="done()">Trim</button>
 </mat-dialog-actions>

@@ -26,6 +26,7 @@ function meta(id: string, role: Role = "material"): RecordingMeta {
     role,
     schemaVersion: 9,
     sketch: { level: [], pitch: [] },
+    voice: { fromS: 0, toS: 9 },
   };
 }
 

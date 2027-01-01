@@ -3,7 +3,7 @@
  * string is a link, a mood, a kept version and a request, all the same.
  */
 
-import type { Knob, KnobName, Mapping, MappingChoice, Returns } from "../../models";
+import type { Knob, KnobName, Mapping, MappingChoice, RecordingMeta, Returns, Stretch } from "../../models";
 import { type Path, readPath, writePath } from "./path";
 
 /** What a mood sets, and a hand at the sliders: which mappings, and where every knob is. */
@@ -19,6 +19,8 @@ export interface Manner {
 
 /** How one take is played among others. */
 export interface PartSettings extends Manner {
+  /** What it plays of its take, where that is not all of it. */
+  readonly trim: Stretch | null;
   /** The way it goes over the map, if its sound does not stay where it is. */
   readonly path: Path | null;
   /** How loud against the other parts, 0..1. */
@@ -47,6 +49,7 @@ export interface Settings extends PartSettings {
 export const INITIAL_SETTINGS: Settings = {
   mapping: ["field"],
   knobs: {},
+  trim: null,
   path: null,
   level: 1,
   muted: false,
@@ -94,6 +97,7 @@ function write(query: URLSearchParams, part: PartSettings, knobs: readonly Knob[
     const value = part.knobs[knob.name];
     if (value !== undefined) query.set(knob.name, String(value));
   }
+  if (part.trim) query.set("trim", `${part.trim.fromS}_${part.trim.toS}`);
   if (part.path) query.set("path", writePath(part.path));
   if (part.level < 1) query.set("level", String(part.level));
   if (part.muted) query.set("muted", "true");
@@ -147,10 +151,27 @@ function read(params: URLSearchParams, knobs: readonly Knob[], offered: readonly
   return {
     mapping: mapping.length > 0 ? mapping : INITIAL_SETTINGS.mapping,
     knobs: chosen,
+    trim: readTrim(params.get("trim")),
     path: readPath(params.get("path")),
     level: number(params, "level", 0, 1, 1),
     muted: params.get("muted") === "true",
   };
+}
+
+/** Nearer to an end of a take than this, in seconds, is that end. */
+const END_S = 0.1;
+
+/** What to play of a take, as a setting: nothing to say where that is all of it. */
+export function trimTo({ fromS, toS }: Stretch, { durationS }: Pick<RecordingMeta, "durationS">): Stretch | null {
+  const [from, to] = [Math.max(0, fromS), Math.min(durationS, toS)].map((moment) => Number(moment.toFixed(2)));
+  if (from === undefined || to === undefined || (from < END_S && to > durationS - END_S)) return null;
+  return { fromS: from, toS: to };
+}
+
+/** A stretch of a take as an address has it, `0.3_44.8`, or nothing where that is none. */
+function readTrim(said: string | null): Stretch | null {
+  const [fromS = NaN, toS = NaN, more] = (said ?? "").split("_").map((moment) => (moment === "" ? NaN : Number(moment)));
+  return more === undefined && fromS >= 0 && toS > fromS && Number.isFinite(toS) ? { fromS, toS } : null;
 }
 
 /** A number from a query, no further than it may go, or `otherwise` where there is none. */

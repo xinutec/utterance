@@ -103,45 +103,6 @@ pub async fn sound(
     Ok(media::lasting(file))
 }
 
-/// Body of `POST /api/recordings/{id}/cut`: what to keep of it, in seconds.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Cut {
-    pub from_s: f32,
-    pub to_s: f32,
-}
-
-/// What is added to the name of a take for the one cut from it.
-const CUT: &str = ", cut";
-
-/// `POST /api/recordings/{id}/cut` — a piece of a take, as another take. The one it is from
-/// stays as it is, so that a wrong cut costs nothing. It is material, whatever that one is
-/// for: two of the same vowel would count twice.
-pub async fn cut(
-    State(app): State<AppState>,
-    Path(id): Path<String>,
-    Json(body): Json<Cut>,
-) -> Result<Json<RecordingMeta>, AppError> {
-    if body.from_s >= body.to_s {
-        return Err(AppError::BadRequest(
-            "a cut has to end after it begins".into(),
-        ));
-    }
-    blocking(move || {
-        let whole = app.store.meta(&id)?;
-        let audio = utterance_analysis::wav::cut(&app.store.audio(&id)?, body.from_s, body.to_s)?;
-        let voiceprint = utterance_analysis::analyse_wav(&audio)?;
-        let label = format!("{}{CUT}", whole.label.trim_end_matches(CUT));
-        Ok(Json(app.store.put(
-            &audio,
-            &label,
-            &voiceprint,
-            Role::Material,
-        )?))
-    })
-    .await
-}
-
 /// Body of `PATCH /api/recordings/{id}`: what to change, and nothing else.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

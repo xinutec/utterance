@@ -137,3 +137,79 @@ fn a_recording_at_another_rate_lands_on_the_same_grid() {
     };
     assert!((median(&at_48k) - median(&at_16k)).abs() < 1.0);
 }
+
+#[test]
+fn a_stretch_is_the_same_frames_in_every_series() {
+    let sung: Vec<f32> = [vowel(120.0, 1.0), vowel(180.0, 1.5)].concat();
+    let vp = analyse(&sung, source(2.5));
+    let some = vp.between(0.5..2.0);
+    assert_eq!((some.frame.count, some.source.duration_s), (150, 1.5));
+    assert_eq!(some.pitch.hz, vp.pitch.hz[50..200]);
+    assert_eq!(some.pitch.aperiodicity, vp.pitch.aperiodicity[50..200]);
+    let high = (
+        &some.pitch.high_band_aperiodicity,
+        &vp.pitch.high_band_aperiodicity,
+    );
+    assert_eq!(*high.0, high.1[50..200]);
+    for (some, all) in [
+        (&some.formants.f1, &vp.formants.f1),
+        (&some.formants.f2, &vp.formants.f2),
+        (&some.formants.f3, &vp.formants.f3),
+    ] {
+        assert_eq!(*some, all[50..200]);
+    }
+    for (some, all) in [
+        (&some.rms_db, &vp.rms_db),
+        (&some.events.flux, &vp.events.flux),
+        (&some.texture.centroid_hz, &vp.texture.centroid_hz),
+        (&some.texture.flatness, &vp.texture.flatness),
+        (
+            &some.texture.tilt_db_per_octave,
+            &vp.texture.tilt_db_per_octave,
+        ),
+    ] {
+        assert_eq!(*some, all[50..200]);
+    }
+    let within = |f: &&Frame| (50..200).contains(&f.0);
+    let moved = vp.events.onset_frames.iter().filter(within);
+    let moved: Vec<Frame> = moved.map(|f| Frame(f.0 - 50)).collect();
+    assert!(!moved.is_empty(), "nothing happens in it");
+    assert_eq!(some.events.onset_frames, moved);
+    for (Frame(f), t) in moved.iter().zip(&some.events.onset_times_s) {
+        assert!((t - *f as f32 * 0.01).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn a_stretch_is_no_more_than_there_is() {
+    let vp = analyse(&vowel(120.0, 1.0), source(1.0));
+    let written = |vp: &Voiceprint| serde_json::to_string(vp).unwrap();
+    assert_eq!(written(&vp.between(0.0..60.0)), written(&vp));
+    assert_eq!(written(&vp.between(-1.0..1.0)), written(&vp));
+    for nothing in [0.5..0.5, 7.0..9.0] {
+        assert_eq!(vp.between(nothing).frame.count, 0);
+    }
+}
+
+#[test]
+fn a_voice_is_found_between_what_is_not_one() {
+    // A knock as loud as the voice, a second after it.
+    let quiet = |secs: f32| vec![0.0; (secs * ANALYSIS_RATE as f32) as usize];
+    let (sung, knock) = (vowel(140.0, 1.0), common::noise(0.06));
+    let all = [quiet(0.5), sung, quiet(1.0), knock, quiet(0.14)].concat();
+    let voice = analyse(&all, source(2.7)).voice_s();
+    assert!((voice.start - 0.5).abs() < 0.06, "{voice:?}");
+    assert!((voice.end - 1.5).abs() < 0.06, "{voice:?}");
+    // Nor is the music they sang over, out of a loudspeaker.
+    let music: Vec<f32> = vowel(220.0, 2.7).iter().map(|x| 0.05 * x).collect();
+    let both: Vec<f32> = all.iter().zip(&music).map(|(a, b)| a + b).collect();
+    let over = analyse(&both, source(2.7)).voice_s();
+    assert!((over.start - 0.5).abs() < 0.06, "{over:?}");
+    assert!((over.end - 1.5).abs() < 0.06, "{over:?}");
+    // By itself it is what there is.
+    let music = analyse(&music, source(2.7)).voice_s();
+    assert!(music.start < 0.1 && music.end > 2.6, "{music:?}");
+    // And without one it is all of it: a whisper is somebody too.
+    let whisper = analyse(&common::noise(1.0), source(1.0));
+    assert_eq!(whisper.voice_s(), 0.0..1.0);
+}

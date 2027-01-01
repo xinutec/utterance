@@ -82,7 +82,11 @@ export function concatBlocks(blocks: readonly Float32Array[]): Float32Array {
   return out;
 }
 
-/** What is quieter than this against the loudest moment is not singing, as an amplitude: 40 dB down. */
+/**
+ * What is quieter than this against the loudest moment is not singing, as an amplitude: 40 dB
+ * down. Most rooms are louder than that, and then nothing is left out: what is cut here is
+ * gone for good. Where the voice is, the backend finds out by its pitch.
+ */
 const QUIET = 0.01;
 
 /** Seconds a level is taken over, and seconds left around what is heard. */

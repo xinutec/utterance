@@ -16,6 +16,7 @@ pub mod settings;
 pub mod sketch;
 pub mod state;
 pub mod store;
+pub mod stretch;
 pub mod voice;
 pub mod webauth;
 pub mod zip;

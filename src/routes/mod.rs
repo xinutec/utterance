@@ -121,7 +121,6 @@ pub fn router(state: AppState, auth: Option<Arc<WebAuth>>) -> Router {
             get(recordings::kept).post(recordings::keep),
         )
         .route("/recordings/{id}/kept/{at}", delete(recordings::unkeep))
-        .route("/recordings/{id}/cut", post(recordings::cut))
         .route("/recordings/{id}/part", get(music::part))
         .route("/recordings/{id}/difference", get(music::difference))
         .route("/voice", get(voice::summary))

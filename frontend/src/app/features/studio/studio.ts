@@ -183,9 +183,8 @@ export class Studio {
   trim(): void {
     const take = this.take();
     if (!take) return;
-    this.player.pause();
-    const trimming: Trimming = { take, query: this.query() };
-    this.dialogs.open(TrimDialog, { data: trimming });
+    const data: Trimming = { which: 0, take };
+    this.dialogs.open(TrimDialog, { data, viewContainerRef: this.here });
   }
 
   toggleVoice(): void {

@@ -1,6 +1,8 @@
 //! A piece put together from the takes its settings name. Wiring only: what is musical
 //! about it is decided in `utterance-mapping`.
 
+use std::ops::Range;
+
 use utterance_analysis::resample::{resample, to_mono};
 use utterance_analysis::voiceprint::Voiceprint;
 use utterance_analysis::wav;
@@ -10,7 +12,7 @@ use utterance_mapping::mapping;
 use utterance_mapping::over::{Ground, over};
 use utterance_mapping::params::Params;
 use utterance_mapping::path::Path;
-use utterance_mapping::rounds::{Clock, Returns, Round as Turn, rounds};
+use utterance_mapping::rounds::{Clock, Length, Returns, Round as Turn, rounds};
 use utterance_mapping::score::Score;
 use utterance_mapping::voice::Voice;
 use utterance_realisation::arrange::{Arrangement, Level, arrange, arrange_along, at_share};
@@ -22,6 +24,7 @@ use utterance_realisation::telling::{Retold, Told};
 use crate::error::AppError;
 use crate::settings::{Joined, Part, Settings};
 use crate::store::Store;
+use crate::stretch::Stretch;
 
 /// Longest a piece gets by coming round, in seconds.
 const LONGEST_S: f32 = 1800.0;
@@ -73,14 +76,23 @@ impl Taken {
 /// What a part plays, and where in its take it then is.
 pub struct Played {
     pub plays: Loop,
-    /// For each arrangement: how far through the take, 0..1, every [`LOOK_S`]. Empty where
-    /// it goes by evenly.
+    /// For each arrangement: how far through what it plays of the take, 0..1, every
+    /// [`LOOK_S`]. Empty where it goes by evenly.
     pub through: Vec<Vec<f32>>,
     /// Seconds once through it takes, on the whole.
     pub round_s: f32,
 }
 
-/// A part with the take it is made from.
+/// What is played of a take.
+pub fn trimmed(take: Voiceprint, trim: Option<Stretch>) -> Voiceprint {
+    if trim.is_none() {
+        return take;
+    }
+    let stretch = Stretch::of(trim, take.source.duration_s);
+    take.between(stretch)
+}
+
+/// A part with the take it is made from, or as much of it as it plays.
 struct Reading<'a> {
     part: &'a Part,
     take: Voiceprint,
@@ -94,7 +106,7 @@ impl<'a> Reading<'a> {
         if let Some(why) = part.mappings.iter().find_map(|m| m.refusal(voice)) {
             return Err(AppError::Unplayable(why));
         }
-        let take = store.voiceprint(id)?;
+        let take = trimmed(store.voiceprint(id)?, part.trim);
         Ok(Self { part, take, voice })
     }
 
@@ -121,6 +133,15 @@ impl<'a> Reading<'a> {
     /// Seconds once through takes.
     fn lasts_s(&self, course: &Course) -> f32 {
         course.lasts_s(&self.take)
+    }
+
+    /// The same, and when the last of its voice is heard.
+    fn length(&self, course: &Course) -> Length {
+        let hop_s = self.take.frame.hop_s;
+        Length {
+            own_s: self.lasts_s(course),
+            voice_s: course.seconds(self.take.voice_s().end / hop_s, hop_s),
+        }
     }
 
     /// What the part is levelled by along its path, if it has one: as loud and in the same
@@ -328,7 +349,7 @@ impl<'a> Making<'a> {
                 own = course.beat().map(|(beat, _)| beat);
                 courses.push(course);
             }
-            reading.lasts_s(&courses[courses.len() - 1])
+            reading.length(&courses[courses.len() - 1])
         });
         // Which of the rounds are another than all before: it is enough to play those.
         let hundredths = |seconds: f32| (seconds * 100.0).round() as i64;
@@ -396,6 +417,7 @@ impl<'a> Making<'a> {
             }
             let joined = i.checked_sub(1).map(|i| &over[i]);
             heard.push(Heard {
+                trim: part.trim,
                 take: joined.map_or_else(|| self.id.to_string(), |joined| joined.take.clone()),
                 played: joined.map_or_else(|| Ok(self.first()), |joined| self.joined(joined))?,
                 gain,
@@ -426,8 +448,9 @@ impl<'a> Making<'a> {
 
 /// A part of a piece as it is heard in it.
 pub struct Heard {
-    /// The recording it is made from.
+    /// The recording it is made from, and what of it, if not all.
     pub take: String,
+    pub trim: Option<Stretch>,
     pub played: Played,
     pub gain: f32,
 }
@@ -440,6 +463,11 @@ impl Heard {
             through,
             round_s,
         } = &self.played;
+        let take = store.voiceprint(&self.take)?;
+        let long_s = take.source.duration_s;
+        let Range { start, end } = Stretch::of(self.trim, long_s);
+        // From a share of what is played to one of all there is.
+        let place = |share: f32| (start + (end - start) * share) / long_s;
         let rounds = plays.rounds.iter().filter_map(|round| {
             let lasts_s = plays.arrangements.get(round.plays)?.duration_s;
             let looks = through.get(round.plays).filter(|looks| !looks.is_empty());
@@ -450,11 +478,11 @@ impl Heard {
                 lasts_s,
                 through: match looks {
                     // As it goes by evenly.
-                    None => vec![0.0, (lasts_s / round_s).min(1.0)],
+                    None => [0.0, (lasts_s / round_s).min(1.0)].map(place).to_vec(),
                     Some(looks) => {
                         let whole_s = (looks.len() - 1) as f32 * LOOK_S;
                         (0..=count)
-                            .map(|i| at_share(looks, at(i) / whole_s))
+                            .map(|i| place(at_share(looks, at(i) / whole_s)))
                             .collect()
                     }
                 },
@@ -462,7 +490,7 @@ impl Heard {
         });
         Ok(Told {
             rounds: rounds.collect(),
-            gain: self.gain * loudness::gain_to_match(&store.voiceprint(&self.take)?.rms_db),
+            gain: self.gain * loudness::gain_to_match(&trimmed(take, self.trim).rms_db),
             samples: sound(store, &self.take)?,
         })
     }

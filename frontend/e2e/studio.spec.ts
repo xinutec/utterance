@@ -622,7 +622,8 @@ test("another take joins in over the first, and is shaped next", async ({ page }
   // is what plays all the same.
   await expect(sheet).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).searchParams.getAll("part")).toEqual([
-    `take=${OTHER.id}&returns=freely&mapping=notes&ring=3.5&level=0.7`,
+    // Without the second before it hums, and the one after.
+    `take=${OTHER.id}&returns=freely&mapping=notes&ring=3.5&trim=1_6&level=0.7`,
   ]);
   await page.reload();
   await expect(row(page, "humming")).toBeVisible();
@@ -645,13 +646,14 @@ test("a phrase sung over the music comes back where it was sung", async ({ page 
 
   await expect(row(page, "sung just now")).toContainText("Flow · every round");
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-  // From halfway round on, and before it was heard for two seconds.
+  // From halfway round on, and before it was heard for two seconds: a second later than the
+  // microphone opened, which is when the voice came.
   const said = (): number => {
     const [part = ""] = new URL(page.url()).searchParams.getAll("part");
     return Number(new URLSearchParams(part).get("at"));
   };
-  await expect.poll(said).toBeGreaterThan(0.5);
-  expect(said()).toBeLessThan(0.5 + 2 / 24);
+  await expect.poll(said).toBeGreaterThan(0.5 + 1 / 24);
+  expect(said()).toBeLessThan(0.5 + 3 / 24);
 });
 
 test("a phrase that did not get through can be sent again", async ({ page }) => {
@@ -806,34 +808,62 @@ test("what is saved is what is heard, whole or in parts", async ({ page }) => {
 });
 
 test.describe("trimming", () => {
-  const open = async (page: Page, settings = ""): Promise<Locator> => {
-    await page.goto(`${STUDIO}${settings}`);
+  /** Open it on the page with these settings, or on the one there is. */
+  const open = async (page: Page, settings: string | null = ""): Promise<Locator> => {
+    if (settings !== null) await page.goto(`${STUDIO}${settings}`);
     await page.getByRole("button", { name: "More for this take" }).click();
     await page.getByRole("menuitem", { name: "Trim the recording" }).click();
     return page.locator("app-trim-dialog");
   };
 
-  test("a piece of a take is another one, with the same settings", async ({ page }, testInfo) => {
-    const piece = { ...TAKE, id: "dddddddddddddddd", label: "brother, take 1, cut", durationS: 20 };
-    let asked: unknown = null;
-    await page.route("**/api/recordings/*/cut", (r) => {
-      asked = r.request().postDataJSON();
-      return r.fulfill({ json: piece satisfies RecordingMeta });
-    });
-    const dialog = await open(page, "?mapping=tonnetz&voices=7");
-    await expect(dialog.getByRole("button", { name: "Listen" })).toBeEnabled();
-    await dialog.getByRole("slider", { name: "Where it begins" }).fill("2.5");
-    await dialog.getByRole("slider", { name: "Where it ends" }).fill("22.5");
-    await expect(dialog).toContainText("0:20.0 of 0:28.4");
+  const edge = (dialog: Locator, name: "begins" | "ends"): Locator =>
+    dialog.getByRole("slider", { name: `Where it ${name}` });
+
+  test("a stretch of a take is played instead of all of it, until that is taken back", async ({ page }, testInfo) => {
+    let dialog = await open(page, "?mapping=tonnetz&voices=7");
+    await expect(length(page)).toHaveText("/ 0:24");
+    // To begin with, all but what is before the voice and after it.
+    await expect(edge(dialog, "begins")).toHaveValue("0.4");
+    await expect(edge(dialog, "ends")).toHaveValue("27.4");
+    await expect(edge(dialog, "ends")).toBeEnabled();
+    await edge(dialog, "begins").fill("2.5");
+    await edge(dialog, "ends").fill("12.5");
+    await expect(edge(dialog, "ends")).toHaveAttribute("aria-valuetext", "0:12.5");
+    await expect(dialog).toContainText("0:10.0 of 0:28.4");
     await expectCleanLayout(page, testInfo, { root: "app-trim-dialog" });
     await dialog.getByRole("button", { name: "Trim" }).click();
-    await expect(page).toHaveURL(`/take/${piece.id}?mapping=tonnetz&voices=7`);
-    expect(asked).toEqual({ fromS: 2.5, toS: 22.5 });
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
-    // And back is the one it was cut from.
-    await page.goBack();
-    await expect(page).toHaveURL(`${STUDIO}?mapping=tonnetz&voices=7`);
+    await expectSettings(page, "?mapping=tonnetz&voices=7&trim=2.5_12.5");
+    await expect(length(page)).toHaveText("/ 0:10");
+
+    // Once more, it is where it was left. And from end to end is all of it again.
+    dialog = await open(page, null);
+    await expect(edge(dialog, "begins")).toHaveValue("2.5");
+    await expect(edge(dialog, "ends")).toHaveValue("12.5");
+    await expect(dialog.getByRole("button", { name: "Trim" })).toBeDisabled();
+    await edge(dialog, "begins").fill("0");
+    await edge(dialog, "ends").fill("28.4");
+    await dialog.getByRole("button", { name: "Trim" }).click();
+    await expectSettings(page, "?mapping=tonnetz&voices=7");
+    await expect(length(page)).toHaveText("/ 0:24");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expectSettings(page, "?mapping=tonnetz&voices=7&trim=2.5_12.5");
+  });
+
+  test("every part has a stretch of its own", async ({ page }, testInfo) => {
+    await page.route("**/api/recordings", (r) => r.fulfill({ json: [TAKE, OTHER] satisfies RecordingMeta[] }));
+    await page.goto(LAYERED);
+    await row(page, "humming").getByRole("button", { name: /^humming/ }).click();
+    await expectCleanLayout(page, testInfo);
+    await page.locator("app-parts").getByRole("button", { name: "Trim the recording" }).click();
+    const dialog = page.locator("app-trim-dialog");
+    await expect(edge(dialog, "ends")).toHaveValue("6");
+    await edge(dialog, "ends").fill("4");
+    await dialog.getByRole("button", { name: "Trim" }).click();
+    await expect
+      .poll(() => new URLSearchParams(new URL(page.url()).searchParams.get("part") ?? "").get("trim"))
+      .toBe("1_4");
+    expect(new URL(page.url()).searchParams.get("trim")).toBeNull();
   });
 
   test("what is left can be listened to, and the piece behind it is silent", async ({ page }) => {
@@ -847,16 +877,73 @@ test.describe("trimming", () => {
     await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   });
 
-  test("too little is no take, and a cut that is refused says why", async ({ page }) => {
-    await page.route("**/api/recordings/*/cut", (r) => refuse(r, 400, { code: "audio_too_short", message: "too short" }));
+  test("what is kept follows the finger, before it lets go", async ({ page }) => {
+    const dialog = await open(page);
+    const handle = edge(dialog, "ends");
+    await expect(handle).toBeEnabled();
+    await handle.fill("10");
+    const shown = dialog.locator(".said span").last();
+    await expect(shown).toHaveText("0:10.0");
+    // It grows as it opens, and nobody takes hold of it before it is there.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+    const track = (await dialog.locator("mat-slider").boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+    const at = (share: number): [number, number] => [track.x + share * track.width, track.y + track.height / 2];
+    await page.mouse.move(...at(10 / 28.4));
+    await page.mouse.down();
+    for (const share of [0.5, 0.7]) {
+      await page.mouse.move(...at(share), { steps: 3 });
+      await expect.poll(async () => `0:${Number(await handle.inputValue()).toFixed(1)}`).toBe(await shown.innerText());
+      expect(Number(await handle.inputValue()) / 28.4).toBeCloseTo(share, 1);
+    }
+    const held = await shown.innerText();
+    await page.mouse.up();
+    await expect(shown).toHaveText(held);
+  });
+
+  test("stopped before the sound could start, it stays silent", async ({ page }) => {
+    // A phone takes a while to get its loudspeaker going.
+    await page.addInitScript(() => {
+      window.AudioContext = class extends AudioContext {
+        override async resume(): Promise<void> {
+          await new Promise((ready) => setTimeout(ready, 400));
+          document.body.dataset["ready"] = "yes";
+          return super.resume();
+        }
+      };
+      window.AudioBufferSourceNode = class extends AudioBufferSourceNode {
+        override start(...from: [when?: number, offset?: number, duration?: number]): void {
+          document.body.dataset["sounded"] = "yes";
+          super.start(...from);
+        }
+      };
+    });
+    const dialog = await open(page);
+    await dialog.getByRole("button", { name: "Listen" }).click();
+    await dialog.getByRole("button", { name: "Stop" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-ready", "yes");
+    // Time for it to have started, had it been going to.
+    await page.waitForTimeout(200);
+    await expect(page.locator("body")).not.toHaveAttribute("data-sounded");
+    // And asked for again, it sounds.
+    await dialog.getByRole("button", { name: "Listen" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-sounded", "yes");
+  });
+
+  test("too little to make music of cannot be chosen", async ({ page }) => {
     const dialog = await open(page);
     const trim = dialog.getByRole("button", { name: "Trim" });
-    await dialog.getByRole("slider", { name: "Where it ends" }).fill("0.5");
-    await expect(trim).toBeDisabled();
-    await dialog.getByRole("slider", { name: "Where it ends" }).fill("1.5");
-    await trim.click();
-    await expect(dialog.getByRole("alert")).toHaveText("too short");
     await expect(trim).toBeEnabled();
+    await edge(dialog, "ends").fill("0.9");
+    await expect(trim).toBeDisabled();
+    await edge(dialog, "ends").fill("1.5");
+    await expect(trim).toBeEnabled();
+  });
+
+  test("a recording that does not come says so", async ({ page }) => {
+    await page.route("**/api/recordings/*/sound", (r) => r.abort());
+    const dialog = await open(page);
+    await expect(dialog.getByRole("alert")).toContainText("The server is not answering");
+    await expect(dialog.getByRole("button", { name: "Trim" })).toBeDisabled();
   });
 });
 

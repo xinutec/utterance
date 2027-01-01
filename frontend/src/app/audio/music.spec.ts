@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Arrangement, Part } from "../models";
-import { type Music, carriedOver, inStep, roundAt, roundsAt, throughAt } from "./music";
+import { type Music, carriedOver, inStep, roundAt, roundsAt, throughAt, toldAt } from "./music";
 
 const lasting = (durationS: number): Arrangement => ({
   durationS,
@@ -25,6 +25,7 @@ const part = (roundS: number, durationS: number, starts: readonly number[]): Par
   scale: [],
   tonicHz: 100,
   melody: [],
+  stretch: { fromS: 0, toS: roundS },
   through: [[]],
   beatS: null,
   voiceGain: 1,
@@ -87,6 +88,12 @@ describe("a part on a path", () => {
     expect(throughAt(going[0].part, 0, 3.5)).toBeCloseTo(0.625);
     expect(throughAt(going[0].part, 1, 1)).toBeCloseTo(0.5);
     expect(throughAt(going[0].part, 1, 9)).toBe(1);
+  });
+
+  it("tells its recording from there, and only the stretch of it that it plays", () => {
+    const [{ part }] = going;
+    expect(toldAt({ ...part, stretch: { fromS: 20, toS: 28 } }, 0, 3.5)).toBeCloseTo(25);
+    expect(toldAt({ ...part, stretch: { fromS: 20, toS: 28 } }, 1, 9)).toBe(28);
   });
 
   it("counts its rounds by that", () => {

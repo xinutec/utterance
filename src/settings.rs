@@ -12,6 +12,7 @@ use utterance_mapping::path::Path;
 use utterance_mapping::rounds::Returns;
 
 use crate::error::AppError;
+use crate::stretch::Stretch;
 
 /// Parts there can be over the first one: a phone has to perform them all.
 const MOST_OVER: usize = 7;
@@ -36,6 +37,8 @@ pub struct Settings {
 /// How one take is played.
 #[derive(Clone, Debug)]
 pub struct Part {
+    /// What it plays of its take, where that is not all of it.
+    pub trim: Option<Stretch>,
     pub mappings: Vec<Mapping>,
     pub knobs: Params,
     /// The way it goes over the map as the piece goes by, if it does not stay where it is.
@@ -71,6 +74,7 @@ struct Said {
     #[serde(default)]
     muted: bool,
     path: Option<String>,
+    trim: Option<String>,
 }
 
 /// One of the things a query string says.
@@ -160,7 +164,9 @@ impl Part {
             )));
         }
         let path = said_too.path.as_deref().map(str::parse).transpose();
+        let trim = said_too.trim.as_deref().map(str::parse).transpose();
         Ok(Self {
+            trim: trim.map_err(AppError::BadRequest)?,
             path: path.map_err(AppError::BadRequest)?,
             mappings,
             knobs: said::<KnobQuery>(query)?.params(),
@@ -174,6 +180,9 @@ impl Part {
         query.append_pair("mapping", &mappings.join(","));
         for knob in KNOBS {
             query.append_pair(knob.name.name(), &self.knobs.get(knob.name).to_string());
+        }
+        if let Some(trim) = &self.trim {
+            query.append_pair("trim", &trim.to_string());
         }
         if let Some(path) = &self.path {
             query.append_pair("path", &path.to_string());
