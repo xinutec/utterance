@@ -200,7 +200,25 @@ fn a_voice_is_found_between_what_is_not_one() {
     let voice = analyse(&all, source(2.7)).voice_s();
     assert!((voice.start - 0.5).abs() < 0.06, "{voice:?}");
     assert!((voice.end - 1.5).abs() < 0.06, "{voice:?}");
-    // Nor is the music they sang over, out of a loudspeaker.
+    // Somebody who stops for breath, and goes on, is one voice from the first to the last.
+    let (one, other) = (vowel(140.0, 0.6), vowel(160.0, 0.6));
+    let phrases = [quiet(0.2), one, quiet(0.9), other, quiet(0.4)].concat();
+    let voice = analyse(&phrases, source(2.7)).voice_s();
+    assert!((voice.start - 0.2).abs() < 0.06, "{voice:?}");
+    assert!((voice.end - 2.3).abs() < 0.06, "{voice:?}");
+    // What runs into it is a part of it, pitch or none.
+    let breath = [
+        quiet(0.3),
+        common::noise(0.3),
+        quiet(0.2),
+        common::noise(0.2),
+    ]
+    .concat();
+    let breathed = [breath, vowel(140.0, 1.0), quiet(0.7)].concat();
+    let voice = analyse(&breathed, source(2.7)).voice_s();
+    assert!((voice.start - 0.3).abs() < 0.06, "{voice:?}");
+    assert!((voice.end - 2.0).abs() < 0.06, "{voice:?}");
+    // But not the music they sang over, out of a loudspeaker.
     let music: Vec<f32> = vowel(220.0, 2.7).iter().map(|x| 0.05 * x).collect();
     let both: Vec<f32> = all.iter().zip(&music).map(|(a, b)| a + b).collect();
     let over = analyse(&both, source(2.7)).voice_s();

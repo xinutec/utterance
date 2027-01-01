@@ -311,8 +311,8 @@ const MUTANTS: &[Mutant] = &[
     },
     Mutant {
         file: "utterance-analysis/src/voiceprint.rs",
-        from: "(voice.next(), voice.next_back())",
-        to: "(voice.next(), voice.next())",
+        from: "ends.zip(loud.iter().rposition(pitched))",
+        to: "ends.zip(loud.iter().position(pitched))",
         claim: "trim: a voice goes on to its last pitch",
         expect: Expect::Killed,
     },
@@ -321,6 +321,13 @@ const MUTANTS: &[Mutant] = &[
         from: "const SOFT_DB: f32 = 20.0;",
         to: "const SOFT_DB: f32 = 200.0;",
         claim: "trim: the music out of a loudspeaker is not the voice",
+        expect: Expect::Killed,
+    },
+    Mutant {
+        file: "utterance-analysis/src/voiceprint.rs",
+        from: "const PAUSE_S: f32 = 0.5;",
+        to: "const PAUSE_S: f32 = 0.0;",
+        claim: "trim: what runs into a voice is a part of it",
         expect: Expect::Killed,
     },
     Mutant {

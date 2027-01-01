@@ -38,7 +38,7 @@ export const TAKE: RecordingMeta = {
     level: Array.from({ length: 72 }, (_, i) => Math.round(50 + 45 * Math.sin(i / 5))),
     pitch: Array.from({ length: 72 }, (_, i) => (i % 9 < 6 ? Math.round(50 + 45 * Math.sin(i / 11)) : null)),
   },
-  voice: { fromS: 0.42, toS: 27.33 },
+  voice: { fromS: 0, toS: 28.4 },
 };
 
 /** Another take, where one is to play over the first. */

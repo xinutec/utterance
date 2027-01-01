@@ -859,6 +859,22 @@ test("what is saved is what is heard, whole or in parts", async ({ page }) => {
 });
 
 test.describe("trimming", () => {
+  /** Nobody sings at once, or stops the microphone with the last note. */
+  const LATE: RecordingMeta = { ...TAKE, voice: { fromS: 0.42, toS: 27.33 } };
+  test.beforeEach(async ({ page }) => {
+    await page.route("**/api/recordings", (r) => r.fulfill({ json: [LATE, OTHER] satisfies RecordingMeta[] }));
+  });
+
+  test("a take nobody has opened yet begins with its voice, and a link as it says", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: TAKE.label }).click();
+    await expectSettings(page, "?mapping=tonnetz&voices=7&trim=0.42_27.33");
+    await expect(length(page)).toHaveText("/ 0:26");
+    await page.goto(`${STUDIO}?mapping=field`);
+    await expect(length(page)).toHaveText("/ 0:24");
+    await expectSettings(page, "?mapping=field");
+  });
+
   /** Open it on the page with these settings, or on the one there is. */
   const open = async (page: Page, settings: string | null = ""): Promise<Locator> => {
     if (settings !== null) await page.goto(`${STUDIO}${settings}`);
@@ -902,7 +918,6 @@ test.describe("trimming", () => {
   });
 
   test("every part has a stretch of its own", async ({ page }, testInfo) => {
-    await page.route("**/api/recordings", (r) => r.fulfill({ json: [TAKE, OTHER] satisfies RecordingMeta[] }));
     await page.goto(LAYERED);
     await row(page, "humming").getByRole("button", { name: /^humming/ }).click();
     await expectCleanLayout(page, testInfo);
@@ -981,7 +996,7 @@ test.describe("trimming", () => {
   });
 
   test("too little to make music of cannot be chosen", async ({ page }) => {
-    const dialog = await open(page);
+    const dialog = await open(page, "?mapping=field");
     const trim = dialog.getByRole("button", { name: "Trim" });
     await expect(trim).toBeEnabled();
     await edge(dialog, "ends").fill("0.9");

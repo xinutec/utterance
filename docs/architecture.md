@@ -191,6 +191,8 @@ shaped, and a slider is heard as it moves.
   like any other: it is in the link, can be taken back, and is another for every part. What
   was measured is cut to that stretch before anything is made of it (`Voiceprint::between`),
   so it sounds as if no more had been recorded, and `tests/trim.rs` holds it to that by ear.
+  A take that nobody has opened yet begins with its voice: a second of an empty room is a
+  second in which *Play* does nothing, and a hole in the loop each time it comes round.
 - **Before is one tap from now.** What has been changed is compared with where it was
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.

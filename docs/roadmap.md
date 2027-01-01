@@ -407,7 +407,9 @@ daily work.
   safe for a soft phrase lies below that and finds nothing to leave out; one above the room
   cut more than a second of voice out of two takes, and was held off by every knock. But
   music has a pitch too, and somebody who sings over a loudspeaker has it in their
-  recording. So the voice is what has a pitch and is within 20 dB of the loudest that has.
+  recording. So the voice is what has a pitch and is within 20 dB of the loudest that has,
+  and whatever is as loud and runs into it without a pause: three of the takes begin with a
+  breath or a consonant that a pitch alone would have cut off.
   No take recorded here loses anything by that. With the music mixed in, chords and flow
   are told from the singer at 20 dB below them, and bells, which are all peaks, at 30.
 

@@ -23,6 +23,7 @@ import type {
   Sheets,
 } from "../../models";
 import { ApiError, RecordingsApi } from "../../recordings-api";
+import { RecordingsStore } from "../../recordings-store";
 import { Feedback } from "../../shared/feedback";
 import { StudioState } from "./studio-state";
 
@@ -109,6 +110,10 @@ function setUp() {
     map: signal<Sheets>({ texture: SHEET, bells: SHEET }),
   };
   const feedback = { tell: vi.fn() };
+  /** Of all the takes there are, one is known here: somebody who begins late. */
+  const store = {
+    take: (id: string) => (id === "late" ? { id, durationS: 20, voice: { fromS: 1, toS: 18 } } : undefined),
+  };
   TestBed.configureTestingModule({
     providers: [
       StudioState,
@@ -116,6 +121,7 @@ function setUp() {
       { provide: RecordingsApi, useValue: api },
       { provide: Player, useValue: player },
       { provide: ControlsStore, useValue: controls },
+      { provide: RecordingsStore, useValue: store },
     ],
   });
   const state = TestBed.inject(StudioState);
@@ -164,6 +170,21 @@ describe("opening a take", () => {
     expect(state.query()).toBe("mapping=tonnetz&space=0.8");
     state.open("a", "mapping=field", null);
     expect(state.query()).toBe("mapping=field");
+  });
+
+  it("starts one that nobody has opened from where its voice begins, and leaves it at that", () => {
+    const { state } = setUp();
+    state.open("late", "mapping=field", null);
+    expect(state.query()).toBe("mapping=field");
+    localStorage.clear();
+    state.open("late", "", null);
+    expect(state.query()).toBe("mapping=tonnetz&space=0.5&trim=1_18");
+    expect(state.changed()).toBe(false);
+    // Whoever wants all of it has it from then on.
+    state.trim(0, null);
+    TestBed.tick();
+    state.open("late", "", null);
+    expect(state.query()).toBe("mapping=tonnetz&space=0.5");
   });
 
   it("takes both sides of a comparison from a link", () => {

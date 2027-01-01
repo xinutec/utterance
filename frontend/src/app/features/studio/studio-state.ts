@@ -7,7 +7,7 @@ import { Player } from "../../audio/player";
 import { ControlsStore } from "../../controls-store";
 import type { Kept, Knob, Mapping, MoodChoice, Noticed, Part, RecordingMeta, Returns, Stretch } from "../../models";
 import { ApiError, RecordingsApi } from "../../recordings-api";
-import { explain } from "../../recordings-store";
+import { RecordingsStore, explain } from "../../recordings-store";
 import { Feedback } from "../../shared/feedback";
 import { type Path, type Stop, placeAt, simplified } from "./path";
 import {
@@ -123,6 +123,7 @@ export class StudioState {
   private readonly controls = inject(ControlsStore);
   private readonly feedback = inject(Feedback);
   private readonly player = inject(Player);
+  private readonly store = inject(RecordingsStore);
 
   readonly id = signal<string | null>(null);
   readonly settings = signal<Settings>(INITIAL_SETTINGS);
@@ -257,11 +258,10 @@ export class StudioState {
       });
   }
 
-  /** Open a take with these settings, or as this browser last left it. */
+  /** Open a take with these settings, or as this browser last left it, or for the first time. */
   open(id: string, query: string, before: string | null): void {
-    const [mood] = this.controls.moods();
-    // What the link says, else how it was left, else the mood everybody starts from.
-    const start = this.read([query, remembered(id), mood?.settings].find((q) => q) ?? "");
+    const left = [query, remembered(id)].find((said) => said);
+    const start = left ? this.read(left) : this.fresh(id);
     this.id.set(id);
     this.drawing.set(null);
     this.chosen.set(0);
@@ -278,6 +278,16 @@ export class StudioState {
       // dev-lint: allow-ignored-error the page works without them, and keeping one asks again
       error: () => {},
     });
+  }
+
+  /**
+   * The mood everybody starts from, and the take from where its voice begins: whoever plays
+   * what they have just recorded hears it at once, and no silence each time it comes round.
+   */
+  private fresh(id: string): Settings {
+    const [mood] = this.controls.moods();
+    const take = this.store.take(id);
+    return { ...this.read(mood?.settings ?? ""), trim: take ? trimTo(take.voice, take) : null };
   }
 
   read(query: string): Settings {

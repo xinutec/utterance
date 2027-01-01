@@ -14,7 +14,7 @@ use crate::texture::Texture;
 /// Identifies the analyser. **Bump it for any change that alters the output —
 /// the algorithm as much as the shape**: a shape change fails on deserialise, an
 /// algorithm change is silent.
-pub const SCHEMA_VERSION: u32 = 10;
+pub const SCHEMA_VERSION: u32 = 11;
 
 /// What the recording was before analysis normalised it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -151,23 +151,38 @@ pub struct Voiceprint {
 /// What is softer is the music somebody sings over, out of a loudspeaker.
 const SOFT_DB: f32 = 20.0;
 
+/// Seconds of quiet that part a knock from a voice. What comes sooner runs into it: a breath,
+/// a consonant, somebody who whispers before they sing.
+const PAUSE_S: f32 = 0.5;
+
 impl Voiceprint {
-    /// Where the voice is in it, in seconds: from its first pitch to its last, or all of it
-    /// where there is none. Not by how loud it is alone: a room is at times as loud as the end
-    /// of a phrase, and a hand on its way to a button is louder.
+    /// Where the voice is in it, in seconds: from its first pitch to its last, with what is as
+    /// loud and runs into that or out of it, or all of it where there is no pitch. Not by how
+    /// loud it is alone: a room is at times as loud as the end of a phrase, and a hand on its
+    /// way to a button is louder.
     pub fn voice_s(&self) -> Range<f32> {
-        let sung = self.pitch.hz.iter().zip(&self.rms_db);
-        let sung: Vec<(usize, f32)> = (sung.enumerate())
-            .filter_map(|(frame, (hz, db))| hz.map(|_| (frame, *db)))
+        let frames = || self.pitch.hz.iter().zip(&self.rms_db);
+        let sung = frames().filter(|(hz, _)| hz.is_some());
+        let sung: Vec<f32> = sung.map(|(_, db)| *db).collect();
+        let limit = quantile(&sung, 0.99).unwrap_or_default() - SOFT_DB;
+        // Every frame that is not too soft, and whether it has a pitch.
+        let loud: Vec<(usize, bool)> = (frames().enumerate())
+            .filter(|(_, (_, db))| **db >= limit)
+            .map(|(frame, (hz, _))| (frame, hz.is_some()))
             .collect();
-        let levels: Vec<f32> = sung.iter().map(|(_, db)| *db).collect();
-        let limit = quantile(&levels, 0.99).unwrap_or_default() - SOFT_DB;
-        let mut voice = (sung.iter()).filter(|(_, db)| *db >= limit);
-        let at = |frame: usize| Frame(frame).time_s(self.frame.hop_s);
-        match (voice.next(), voice.next_back()) {
-            (Some((first, _)), Some((last, _))) => at(*first)..at(last + 1),
-            _ => 0.0..self.source.duration_s,
-        }
+        let pitched = |(_, pitched): &(usize, bool)| *pitched;
+        let ends = loud.iter().position(pitched);
+        let Some((first, last)) = ends.zip(loud.iter().rposition(pitched)) else {
+            return 0.0..self.source.duration_s;
+        };
+        // Outwards from there, until there is a pause.
+        let pause = (PAUSE_S / self.frame.hop_s) as usize;
+        let runs_on = |two: &&[(usize, bool)]| two[1].0 - two[0].0 <= pause;
+        let before = loud[..=first].windows(2).rev().take_while(runs_on);
+        let after = loud[last..].windows(2).take_while(runs_on);
+        let (from, to) = (first - before.count(), last + after.count());
+        let at = |i: usize| Frame(i).time_s(self.frame.hop_s);
+        at(loud[from].0)..at(loud[to].0 + 1)
     }
 
     /// A stretch of it, in seconds, as if no more than that had been recorded. But what was

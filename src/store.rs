@@ -34,8 +34,8 @@ pub enum Role {
     Material,
 }
 
-/// Seconds left about a voice, for what it begins and ends with that has no pitch.
-const AROUND_S: f32 = 0.25;
+/// Seconds left about a voice, for how softly it begins and ends.
+const AROUND_S: f32 = 0.15;
 
 /// What we know about a recording without opening its voiceprint.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
