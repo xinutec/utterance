@@ -656,6 +656,57 @@ test("a phrase sung over the music comes back where it was sung", async ({ page 
   expect(said()).toBeLessThan(0.5 + 3 / 24);
 });
 
+test("a phrase is put where it was sung, however busy the page was as the microphone opened", async ({ page }) => {
+  const sung = { ...OTHER, id: "cccccccccccccccc", label: "sung just now", voice: { fromS: 0, toS: 7 } };
+  await page.route("**/api/recordings", (r) => r.fulfill({ json: [sung, TAKE] satisfies RecordingMeta[] }));
+  let sent: Buffer = Buffer.alloc(0);
+  await page.route("**/api/recordings?*", (r) => {
+    sent = r.request().postDataBuffer() ?? sent;
+    return r.fulfill({ json: sung satisfies RecordingMeta });
+  });
+  // A bell every two seconds and nothing else, and a singer who sings them as they come: the
+  // microphone is where the music goes. The page hangs as soon as it has one.
+  await page.route("**/api/recordings/*/part?*", (r) => {
+    const bells = part(new URL(r.request().url()).searchParams);
+    for (const plays of bells.plays.arrangements) plays.bursts = [];
+    return r.fulfill({ json: bells });
+  });
+  await page.addInitScript(() => {
+    let singer: MediaStreamAudioDestinationNode | null = null;
+    const connect = Reflect.get(AudioNode.prototype, "connect") as (...to: unknown[]) => unknown;
+    Reflect.set(AudioNode.prototype, "connect", function (this: AudioNode, ...to: unknown[]): unknown {
+      const out = to[0] === this.context.destination;
+      if (out && !(this instanceof AudioWorkletNode) && this.context instanceof AudioContext) {
+        singer ??= this.context.createMediaStreamDestination();
+        if (singer.context === this.context) connect.call(this, singer);
+      }
+      const connected = connect.apply(this, to);
+      if (out && this instanceof AudioWorkletNode) {
+        const until = performance.now() + 350;
+        while (performance.now() < until);
+      }
+      return connected;
+    });
+    navigator.mediaDevices.getUserMedia = () => Promise.resolve(singer?.stream ?? new MediaStream());
+  });
+  await page.goto(`${STUDIO}?mapping=notes`);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Sing over it" }).click();
+  await expect(page.getByRole("timer")).toHaveText("0:04", { timeout: 15_000 });
+  await page.locator("app-join-sheet").getByRole("button", { name: "Done" }).click();
+  await expect(row(page, "sung just now")).toBeVisible();
+
+  // The first bell in what was recorded, after the first second: where it is suddenly loud.
+  const rate = sent.readUInt32LE(24);
+  const loud = (ms: number): number =>
+    Math.max(...Array.from({ length: Math.round(rate / 200) }, (_, i) => Math.abs(sent.readInt16LE(44 + 2 * (Math.round((ms * rate) / 1000) + i)))));
+  const bell = Array.from({ length: 500 }, (_, i) => 1000 + 5 * i).find((ms) => loud(ms) > 4 * loud(ms - 15) + 300) ?? NaN;
+  const joins = new URLSearchParams(new URL(page.url()).searchParams.get("part") ?? "");
+  const off = (Number(joins.get("at")) * 24 + bell / 1000) % 2;
+  // Two seconds late is not late at all. What is left is the delay of the loudspeaker.
+  expect(Math.min(off, 2 - off)).toBeLessThan(0.1);
+});
+
 test("a phrase that did not get through can be sent again", async ({ page }) => {
   let tries = 0;
   await page.route("**/api/recordings?*", (r) => {

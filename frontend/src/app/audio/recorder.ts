@@ -7,9 +7,16 @@ import { concatBlocks, encodeWav, heardIn } from "./wav";
 export interface Take {
   readonly wav: Blob;
   readonly durationS: number;
-  /** Seconds of silence before it, which are not in it. */
-  readonly silenceS: number;
+  /** When it began, in seconds by the clock of the page (`performance.now()`). */
+  readonly beganS: number;
 }
+
+/**
+ * Seconds a sound is on its way from a microphone until the page has it. No browser says. With
+ * the music itself as the singer it was 0.013 in Chromium and 0.043 in WebKit, and a real
+ * microphone has a few thousandths of its own.
+ */
+const ARRIVES_S = 0.03;
 
 /** How much of the recent level is kept to draw, and how much sound is in a bar of it. */
 const BARS = 96;
@@ -45,6 +52,8 @@ export class Recorder {
   /** The capture being opened, so that a second tap joins it and does not open another. */
   private opening: Promise<void> | null = null;
   private bar = { peak: 0, samples: 0 };
+  /** When what is captured began to arrive. No block comes early, so the earliest to say so is right. */
+  private beganS = Infinity;
 
   /** Whether this browser can capture at all — false over plain HTTP. */
   static get supported(): boolean {
@@ -76,7 +85,7 @@ export class Recorder {
     return {
       wav: encodeWav(samples, sampleRate),
       durationS: samples.length / sampleRate,
-      silenceS: from / sampleRate,
+      beganS: this.beganS - ARRIVES_S + from / sampleRate,
     };
   }
 
@@ -119,6 +128,7 @@ export class Recorder {
       node.connect(context.destination);
 
       this.elapsedS.set(0);
+      this.beganS = Infinity;
       this.levels.set([]);
       this.bar = { peak: 0, samples: 0 };
       this.capture.set({ stream, context, node, blocks });
@@ -132,6 +142,7 @@ export class Recorder {
 
   private meter(block: Float32Array, sampleRate: number): void {
     this.elapsedS.update((s) => s + block.length / sampleRate);
+    this.beganS = Math.min(this.beganS, performance.now() / 1000 - this.elapsedS());
     for (const sample of block) this.bar.peak = Math.max(this.bar.peak, Math.abs(sample));
     this.bar.samples += block.length;
     if (this.bar.samples < BAR_S * sampleRate) return;

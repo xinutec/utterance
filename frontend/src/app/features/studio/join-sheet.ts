@@ -61,8 +61,6 @@ export class JoinSheet {
   readonly trouble = signal<string | null>(null);
   /** Sung, and on its way to the server or being listened to there. */
   readonly sent = signal(false);
-  /** Seconds into the piece at which the microphone opened. */
-  private from = 0;
 
   constructor() {
     if (!this.sing) return;
@@ -85,7 +83,6 @@ export class JoinSheet {
   private async listen(): Promise<void> {
     await this.player.play();
     await this.recorder.start();
-    this.from = this.player.now() - this.recorder.elapsedS();
   }
 
   async finish(): Promise<void> {
@@ -95,10 +92,12 @@ export class JoinSheet {
       return;
     }
     this.sent.set(true);
+    // Where the music was when it began: as many seconds ago.
+    const from = this.player.now() - (performance.now() / 1000 - sung.beganS);
     this.store.upload(sung.wav, rightNow(), "material", (id) => {
       const take = this.store.take(id);
       if (!take) return;
-      const began = this.from + sung.silenceS + (trimTo(take.voice, take)?.fromS ?? 0);
+      const began = from + (trimTo(take.voice, take)?.fromS ?? 0);
       const duration = this.player.durationS();
       // Where in a round it began. The piece may have come round since the microphone opened.
       const at = this.player.rounds(((began % duration) + duration) % duration) % 1;

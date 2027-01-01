@@ -204,7 +204,9 @@ shaped, and a slider is heard as it moves.
 - **It is a loop to sing over.** The take of a page is the first part. Another one joins
   in by a tap, or is sung while the music plays and comes back in the round where it was
   sung. Only its voice counts: a microphone is opened early and stopped late, and with that
-  in it a phrase as long as a round would be heard in every second one. Each part is shaped by itself, with a dot of its own on the same map, and is its
+  in it a phrase as long as a round would be heard in every second one. And it is put where
+  the singer heard the music, which is later than the page plays it and earlier than the
+  page hears them. Each part is shaped by itself, with a dot of its own on the same map, and is its
   own request: turning something in one leaves the others sounding, and only the first
   changes them all, since they take their notes from it. All of them together are as
   loud as one alone, so adding a part cannot win by being louder.
