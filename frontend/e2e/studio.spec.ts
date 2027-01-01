@@ -450,7 +450,10 @@ test.describe("the map", () => {
     const path = (): string => new URL(page.url()).searchParams.get("path") ?? "";
     await expect.poll(path).toMatch(/^0\.\d+\.\d+_.*\.900\.900$/);
     expect(path().split("_").length).toBeLessThan(20);
-    // Made from what there was before, and one step away from it.
+    await page.getByRole("button", { name: "Spread it out" }).click();
+    await expect.poll(path).toMatch(/_1000\.900\.900$/);
+    await expect(page.getByRole("button", { name: "Spread it out" })).toHaveCount(0);
+    // Made from what there was before, and a step or two away from it.
     expect(new URL(page.url()).searchParams.get("voices")).toBe("7");
     await expect(page.locator("app-map-pad .path polyline")).toHaveCount(1);
     await expectCleanLayout(page, testInfo);
@@ -458,7 +461,7 @@ test.describe("the map", () => {
     const [place, tone] = [() => own.getAttribute("aria-label"), () => knob(page, "Brightness").inputValue()];
     const clock = page.getByRole("slider", { name: "Place in the piece" });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
-    await clock.fill("900");
+    await clock.fill("1000");
     await expect.poll(place).toMatch(/90% bright, 90% lively/);
     const end = await tone();
     await clock.fill("0");

@@ -529,6 +529,17 @@ describe("the map", () => {
       expect([state.draws(), state.settings().path, state.canUndo()]).toEqual([null, null, false]);
     });
 
+    it("can take all of the piece, however quickly it was drawn", () => {
+      const { state } = setUp();
+      state.open("a", "mapping=field&path=0.500.500_100.800.500_200.100.0", null);
+      expect(state.early()).toBeCloseTo(0.2);
+      state.spread();
+      expect(state.settings().path?.map(({ when }) => when)).toEqual([0, 0.5, 1]);
+      expect(state.early()).toBeNull();
+      state.undo();
+      expect(state.early()).toBeCloseTo(0.2);
+    });
+
     it("gives way to a finger, a mood and staying, which are another sound", () => {
       const drawn = "mapping=field&path=0.500.500_1000.1000.0";
       for (const change of ["wander", "pickUp", "stay"] as const) {

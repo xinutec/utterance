@@ -27,6 +27,12 @@
         <mat-icon>push_pin</mat-icon>
         Stay here
       </button>
+      @if (state.early() !== null) {
+        <button matButton type="button" (click)="state.spread()">
+          <mat-icon>slow_motion_video</mat-icon>
+          Spread it out
+        </button>
+      }
     }
   } @else {
     <button matButton="filled" type="button" (click)="state.finish()">

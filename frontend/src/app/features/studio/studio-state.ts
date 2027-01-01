@@ -51,6 +51,9 @@ const STILL = 0.02;
 /** A finger that has rested this long on its way was waiting there, in rounds. */
 const RESTED = 0.01;
 
+/** A path that is over before this much of the piece is has left some of it standing still. */
+const EARLY = 0.9;
+
 /** Rounds a piece may come to have by somebody going on drawing. */
 const MOST_DRAWN = 24;
 
@@ -168,6 +171,11 @@ export class StudioState {
   readonly paths = computed<readonly (Path | null)[]>(() => {
     const drawing = this.drawing();
     return parts(this.settings()).map((part, which) => (drawing?.which === which ? drawing.stops : part.path));
+  });
+  /** How far into the piece the path of the part being shaped is over, if that is well before the end. */
+  readonly early = computed(() => {
+    const last = this.part().path?.at(-1)?.when;
+    return last !== undefined && last > 0 && last < EARLY ? last : null;
   });
   /** How far into the piece it is, 0..1, by rounds of the first part, a few times a second. */
   private readonly share = computed(() => this.player.rounds(this.player.at()) / (this.settings().rounds || 1));
@@ -372,6 +380,15 @@ export class StudioState {
     this.step({ ...withPart(from, which, (part) => ({ ...part, path })), rounds });
     // To hear it from the beginning.
     this.player.seek(0);
+  }
+
+  /** Have the path of the part being shaped take all of the piece, however quickly it was drawn. */
+  spread(): void {
+    const { path } = this.part();
+    const last = path?.at(-1)?.when;
+    if (!path || !last) return;
+    const slower = path.map(({ when, place }) => ({ when: when / last, place }));
+    this.step(withPart(this.settings(), this.selected(), (part) => ({ ...part, path: slower })));
   }
 
   /** Have the part being shaped stay where it is from here on, as it sounds just now. */

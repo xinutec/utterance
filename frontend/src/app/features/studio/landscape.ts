@@ -44,6 +44,7 @@ export class Landscape {
   /** Where the part being shaped is, by the moods round about. */
   readonly where = computed(() => {
     if (this.state.draws() !== null) return "Move the dot, and it will do the same again by itself.";
+    if (this.state.early() !== null) return "On its way over the map, then it stays.";
     if (this.state.part().path) return "On its way over the map, over and over.";
     const moods = this.state.moods();
     const here = moods.find(({ query }) => query === this.state.manner());
