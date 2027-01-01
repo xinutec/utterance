@@ -2,6 +2,7 @@
 //! about it is decided in `utterance-mapping`.
 
 use utterance_analysis::voiceprint::Voiceprint;
+use utterance_mapping::beat::Beat;
 use utterance_mapping::course::Course;
 use utterance_mapping::mapping;
 use utterance_mapping::over::{Ground, over};
@@ -38,6 +39,8 @@ pub struct Making<'a> {
     /// Each round of the first part, or a single one that is played every time.
     first: Vec<Taken>,
     clock: Clock,
+    /// The beat its first part keeps, and every other that keeps one.
+    beat: Option<Beat>,
 }
 
 /// Once through a take, as one part plays it.
@@ -111,8 +114,7 @@ impl<'a> Reading<'a> {
 
     /// Seconds once through takes.
     fn lasts_s(&self, course: &Course) -> f32 {
-        let hop_s = self.take.frame.hop_s;
-        course.seconds(self.take.source.duration_s / hop_s, hop_s)
+        course.lasts_s(&self.take)
     }
 
     /// What the part is levelled by along its path, if it has one: as loud and in the same
@@ -120,7 +122,12 @@ impl<'a> Reading<'a> {
     fn levels(&self) -> Option<Levels<'_>> {
         let Part { mappings, path, .. } = self.part;
         let path = path.as_ref()?;
-        let settings = path.along(mappings, &self.part.knobs);
+        // Without its beat, which makes nothing louder.
+        let free = Params {
+            beat: 0.0,
+            ..self.part.knobs
+        };
+        let settings = path.along(mappings, &free);
         let count = (path.length() / LEVELLED).ceil() as usize + 1;
         let count = count.min(MOST_LEVELS);
         let far = |i: usize| path.length() * i as f64 / count.saturating_sub(1).max(1) as f64;
@@ -191,8 +198,10 @@ impl<'a> Making<'a> {
     ) -> Result<Self, AppError> {
         let reading = Reading::of(id, &settings.first, voice, store)?;
         let most = |round_s: f32| (LONGEST_S / round_s.max(f32::MIN_POSITIVE)) as u32;
+        let beat;
         let (first, clock) = if settings.first.path.is_none() {
-            let course = reading.course(|_, _| 0.0);
+            let course = reading.course(|_, _| 0.0).on(&reading.take, None);
+            beat = course.beat().map(|(beat, _)| beat);
             let round_s = reading.lasts_s(&course);
             let once = reading.taken(&course, None, |_, _| 0.0);
             let clock = Clock::even(round_s, settings.rounds.min(most(round_s)));
@@ -213,6 +222,12 @@ impl<'a> Making<'a> {
                 going = courses(most(whole_s / going.len() as f32).max(1));
             }
             let count = going.len() as u32;
+            // One beat for all of it, whatever its pace is on the way.
+            let middle = going[going.len() / 2].clone().on(&reading.take, None);
+            beat = middle.beat().map(|(beat, _)| beat);
+            let going = going
+                .into_iter()
+                .map(|course| course.on(&reading.take, beat));
             let going: Vec<(u32, Course)> = (0..count).zip(going).collect();
             let each = many(&going, |(k, course)| {
                 reading.taken(course, levels.as_ref(), when(*k, count))
@@ -226,6 +241,7 @@ impl<'a> Making<'a> {
             settings,
             first,
             clock,
+            beat,
         })
     }
 
@@ -292,10 +308,18 @@ impl<'a> Making<'a> {
             move |_, seconds: f32| self.clock.rounds(start_s + seconds) / count
         };
         let mut courses: Vec<Course> = Vec::new();
+        let mut own = None;
         let turns = rounds(&self.clock, joined.at, joined.returns, |start_s| {
             // Without a path every one of them is the same.
             if goes || courses.is_empty() {
-                courses.push(reading.course(when(start_s)));
+                let course = reading.course(when(start_s));
+                // On that of the first part, or where that keeps none on one of its own.
+                let round = (self.clock.rounds(start_s) + 1e-3).floor();
+                let since_s = start_s - self.clock.seconds(round);
+                let beat = self.beat.map(|beat| beat.from(since_s));
+                let course = course.on(&reading.take, beat.or(own));
+                own = course.beat().map(|(beat, _)| beat);
+                courses.push(course);
             }
             reading.lasts_s(&courses[courses.len() - 1])
         });

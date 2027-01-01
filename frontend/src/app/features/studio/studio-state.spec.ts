@@ -357,6 +357,14 @@ describe("parts", () => {
     expect(state.selected()).toBe(1);
   });
 
+  it("keeps the beat there is, when it joins in", () => {
+    const { state } = playing();
+    expect(state.settings().over[0]?.knobs).not.toHaveProperty("beat");
+    state.settings.update((settings) => ({ ...settings, knobs: { ...settings.knobs, beat: 1 } }));
+    state.join(take, BELLS, { at: 0, returns: "freely" });
+    expect(state.settings().over[1]?.knobs).toEqual({ space: 0.8, beat: 1 });
+  });
+
   it("makes the piece long enough for what joins it", () => {
     const { state, answer } = setUp();
     state.open("a", "mapping=field", null);

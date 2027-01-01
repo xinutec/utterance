@@ -176,6 +176,8 @@ shaped, and a slider is heard as it moves.
   beginning, a middle and an end. The path is a handful of stops in the settings, and the
   backend makes the piece from it frame by frame (`course.rs`), so the file is the same as
   what was heard. Somebody who goes on drawing makes the piece longer.
+- **It can keep a beat.** One slider takes it from the speaker's own time to a steady beat,
+  and every part keeps the same one (`beat.rs`).
 - **Before is one tap from now.** What has been changed is compared with where it was
   picked up, at the same moment and the same loudness, and `utterance-hearing` says
   in a few words what a listener would notice.

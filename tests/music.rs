@@ -471,3 +471,75 @@ async fn a_path_is_kept_and_nonsense_for_one_is_refused() {
         .await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
 }
+
+/// How far the strikes of a part are at most from a beat of so many seconds, as a share of a
+/// sixteenth, each counted from the beginning of the piece.
+fn off_the_beat(part: &Value, place_s: f64) -> f64 {
+    let plays = &part["plays"];
+    let arrangements = array(plays, "arrangements");
+    let mut most = 0.0f64;
+    let mut heard = 0;
+    for round in array(plays, "rounds") {
+        let strikes = array(
+            &arrangements[round["plays"].as_u64().unwrap() as usize],
+            "strikes",
+        );
+        for start_s in numbers(strikes, "startS") {
+            let place = (round["startS"].as_f64().unwrap() + start_s) / place_s;
+            most = most.max((place - place.round()).abs());
+            heard += 1;
+        }
+    }
+    assert!(heard > 10, "{heard} strikes");
+    most
+}
+
+/// The sixteenth that the strikes of a part are all on, in seconds.
+fn sixteenth(part: &Value) -> f64 {
+    // From 70 beats a minute to 120, and the longest that fits: half of it would as well.
+    let tried = (0..4000).map(|i| 0.125 + 0.000_022_5 * f64::from(i));
+    let best = tried.map(|place_s| (off_the_beat(part, place_s), place_s));
+    let (off, place_s) = best.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+    assert!(off < 0.05, "{off} at {place_s}");
+    place_s
+}
+
+#[tokio::test]
+async fn every_part_that_keeps_a_beat_keeps_the_same() {
+    let (app, id) = TestApp::singing().await;
+    let over = |own: &str| -> String {
+        let part = format!("take={id}&mapping=notes&beat=1{own}");
+        url::form_urlencoded::byte_serialize(part.as_bytes()).collect()
+    };
+    let first = format!("/api/recordings/{id}/part?mapping=notes&beat=1&rounds=3");
+    let first_part = app.get(&first).await.worked();
+    let place_s = sixteenth(&first_part);
+    let bars = first_part["roundS"].as_f64().unwrap() / (16.0 * place_s);
+    assert!((bars - bars.round()).abs() < 0.02, "{bars} bars");
+    // At another pace, from somewhere in a bar, in its own time, and on a path.
+    for own in [
+        "&pace=0.7",
+        "&at=0.37",
+        "&returns=freely&pace=1.3",
+        "&returns=freely&path=0.200.200_1000.800.900",
+    ] {
+        let part = app.get(&format!("{first}&part={}", over(own))).await;
+        let off = off_the_beat(&part.worked(), place_s);
+        assert!(off < 0.1, "{own}: {off}");
+    }
+}
+
+#[tokio::test]
+async fn a_beat_stays_as_it_is_on_a_path_however_the_pace_changes() {
+    let (app, id) = TestApp::singing().await;
+    let asked = "mapping=notes&beat=1&rounds=3&path=0.100.100_1000.900.950";
+    let part = app
+        .get(&format!("/api/recordings/{id}/part?{asked}"))
+        .await
+        .worked();
+    let place_s = sixteenth(&part);
+    for round in array(&part["plays"], "rounds") {
+        let bars = round["startS"].as_f64().unwrap() / (16.0 * place_s);
+        assert!((bars - bars.round()).abs() < 0.05, "{bars} bars");
+    }
+}

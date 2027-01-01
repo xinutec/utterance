@@ -397,6 +397,23 @@ knobs! {
         primary: true,
     }
 
+    /// How far time is pulled from the speaker's own to a steady beat, 0..1: what
+    /// [`Self::bind`] is for pitch, the other way about.
+    BEAT beat: f32 = {
+        label: "Beat",
+        ends: ["Free", "Strict"],
+        range: (0.0, 1.0, 0.05),
+        unit: "%",
+        default: 0.0,
+        about: "How far it keeps to a steady beat. Every syllable goes to the nearest \
+                place on it, loud ones to the strong places, and the chords pulse along.",
+        group: Group::Movement,
+        mappings: EVERY,
+        scale: Scale::Even,
+        carries: None,
+        primary: true,
+    }
+
     /// Seconds every stream is averaged over beyond its own timescale, and so
     /// which of the voice's rhythms are left to hear.
     SMOOTH smooth: f32 = {

@@ -1,6 +1,9 @@
 //! How the settings go from the beginning of a take to its end: the same throughout, or
 //! along a path.
 
+use utterance_analysis::voiceprint::Voiceprint;
+
+use crate::beat::{Beat, Moment, syllables};
 use crate::params::{KNOBS, Params};
 use crate::streams::smooth;
 
@@ -25,6 +28,8 @@ pub struct Course {
     singing: Vec<f32>,
     /// When each stride begins, and the last one ends. Empty where nothing changes.
     begins_s: Vec<f32>,
+    /// The beat it is set to, and how strictly, 0..1.
+    beat: Option<(Beat, f32)>,
 }
 
 impl Course {
@@ -35,6 +40,7 @@ impl Course {
             strides: vec![params],
             singing: vec![params.voices as f32],
             begins_s: Vec::new(),
+            beat: None,
         }
     }
 
@@ -75,7 +81,45 @@ impl Course {
             strides,
             singing: smooth(&voices, SLID),
             begins_s,
+            beat: None,
         }
+    }
+
+    /// The same for this take, on a beat as strictly as its settings say: one there is
+    /// already, or else the one it is nearest to.
+    pub fn on(self, vp: &Voiceprint, beat: Option<Beat>) -> Self {
+        let strict = self.strides[0].beat;
+        if strict <= 0.0 {
+            return self;
+        }
+        let (count, hop_s) = (vp.frame.count, vp.frame.hop_s);
+        let mut course = if self.is_steady() {
+            Self::along(count, hop_s, |_, _| self.strides[0])
+        } else {
+            self
+        };
+        let moments: Vec<Moment> = syllables(vp)
+            .iter()
+            .map(|s| (course.seconds(s.frame as f32, hop_s), s.weight))
+            .collect();
+        let lasts_s = course.lasts_s(vp);
+        let beat = beat.unwrap_or_else(|| Beat::nearest(&moments, lasts_s));
+        let set = beat.set(&moments, lasts_s);
+        for at_s in &mut course.begins_s {
+            *at_s += strict * (set.seconds(*at_s) - *at_s);
+        }
+        course.beat = Some((beat, strict));
+        course
+    }
+
+    /// Seconds the whole of a take goes by in.
+    pub fn lasts_s(&self, vp: &Voiceprint) -> f32 {
+        self.seconds(vp.source.duration_s / vp.frame.hop_s, vp.frame.hop_s)
+    }
+
+    /// The beat it keeps, and how strictly.
+    pub fn beat(&self) -> Option<(Beat, f32)> {
+        self.beat
     }
 
     fn stride(&self, frame: usize) -> usize {
@@ -127,8 +171,8 @@ impl Course {
             return frame * hop_s / self.strides[0].pace;
         }
         let stride = self.stride(frame.max(0.0) as usize);
-        let within = frame - (stride * STRIDE) as f32;
-        self.begins_s[stride] + within * hop_s / self.strides[stride].pace
+        let (from, to) = (self.begins_s[stride], self.begins_s[stride + 1]);
+        from + (to - from) * (frame / STRIDE as f32 - stride as f32)
     }
 
     /// The frame that goes by at a moment, or how far between two: [`Self::seconds`] back.
@@ -138,8 +182,8 @@ impl Course {
         }
         let begun = self.begins_s.partition_point(|s| *s <= seconds);
         let stride = begun.saturating_sub(1).min(self.strides.len() - 1);
-        let within = (seconds - self.begins_s[stride]) * self.strides[stride].pace / hop_s;
-        (stride * STRIDE) as f32 + within
+        let (from, to) = (self.begins_s[stride], self.begins_s[stride + 1]);
+        (stride as f32 + (seconds - from) / (to - from).max(f32::MIN_POSITIVE)) * STRIDE as f32
     }
 }
 

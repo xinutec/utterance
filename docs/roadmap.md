@@ -81,8 +81,13 @@ In rough order of how much each unlocks.
    in loudness line up with themselves 0.3 to 1.5 seconds later, is no steadier than in the
    same sounds put in another order. Those sounds laid on a beat by hand, as loosely as a
    person keeps one, were found in about half of the takes; in the others a beat could
-   hide. So nested stresses may be found yet, but a beat would have to be given to the
-   singer and not taken from them.
+   hide. So nested stresses may be found yet, but a beat has to be given to the singer and
+   not taken from them.
+
+   **Which is what the `beat` knob does** (`beat.rs`): a steady beat from outside, and on it
+   what the voice does have, its syllables and which of them are loud. That is meter by
+   stress after all, from the other end: loud syllables go to strong places because they are
+   put there, for as little bending of time as it takes.
 
 4. **Development from the symbol stream.** Phone classes as an alphabet for a
    deterministic rewrite system. The furthest out and least specified: structure
@@ -362,6 +367,21 @@ daily work.
   once at every change. So each frame is read with settings of its own, the way a slider
   under a finger sounds, and when a moment comes is the sum of the paces before it. What
   does not go along is the tuning and the height, which the map leaves alone.
+
+- **The beat is for time what `bind` is for pitch**: from the speaker's own to what
+  everybody knows, and off to begin with. Nothing is cut up for it. Time is bent, evenly
+  from one syllable to the next, and everything goes along, the recording under the music
+  too; only what begins at a moment, a bell or a consonant, is put on the beat exactly.
+
+- **A piece has one beat, and a foot can tap to it.** It is the one between 70 and 120 a
+  minute that the first part is nearest to, and it stays when a path changes the pace: what
+  changes is how many syllables there are to a beat. Every other part that keeps one keeps
+  that, a part that joins in does so by itself, and a round is whole bars, so that it comes
+  round on the beat.
+
+- **Held notes pulse with it.** A singer may hold one note for ten seconds, in which no
+  syllable says where the beat is. So the chords are struck again at every beat, softly,
+  and they wait for one to change. On the whole they are as loud as before.
 
 - **A path is as loud everywhere as its places are.** Settings differ by more than ten
   decibels in how loud they are by nature, so every piece is brought to one loudness. A

@@ -3,4 +3,4 @@
 /**
  * Which knob, as a value, so a name that is not a knob cannot be written.
  */
-export type KnobName = "bind" | "notes" | "voices" | "spread" | "height" | "voicing" | "pace" | "smooth" | "reach" | "drift" | "hold" | "settle" | "articulation" | "ring" | "tone" | "air" | "consonants" | "space";
+export type KnobName = "bind" | "notes" | "voices" | "spread" | "height" | "voicing" | "pace" | "beat" | "smooth" | "reach" | "drift" | "hold" | "settle" | "articulation" | "ring" | "tone" | "air" | "consonants" | "space";

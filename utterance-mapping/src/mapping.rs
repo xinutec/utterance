@@ -136,7 +136,13 @@ pub fn score(
     voice: &Voice,
     course: impl Into<Course>,
 ) -> Score {
-    let course = &course.into();
+    // On the beat of the piece if there is one, or else on its own.
+    let course = course.into();
+    let course = &if course.beat().is_none() {
+        course.on(vp, None)
+    } else {
+        course
+    };
     let heard = Streams::read(vp, voice, course);
     let mut score = Score {
         duration_s: vp.source.duration_s,
@@ -152,6 +158,14 @@ pub fn score(
             Mapping::Field => score.field = field::compose(vp, voice, &heard, course),
             Mapping::Tonnetz => score.field = tonnetz::compose(vp, voice, &heard, course),
             Mapping::Notes => score.events = notes::compose(vp, voice, &heard, course),
+        }
+    }
+    if let (Some((beat, strict)), Some(field)) = (course.beat(), &mut score.field) {
+        for line in &mut field.gains {
+            for (i, gain) in line.iter_mut().enumerate() {
+                let pulse = beat.pulse(course.seconds(i as f32, vp.frame.hop_s));
+                *gain *= 1.0 + strict * (pulse - 1.0);
+            }
         }
     }
     let score = at_height(score, course.at(0).height);
@@ -190,11 +204,29 @@ fn at_pace(mut score: Score, pace: f32) -> Score {
 
 /// The same piece at a pace that changes.
 fn in_time(mut score: Score, course: &Course, hop_s: f32) -> Score {
-    let when = |second: f32| course.seconds(second / hop_s, hop_s);
-    score.duration_s = when(score.duration_s);
+    let passes = |second: f32| course.seconds(second / hop_s, hop_s);
+    score.duration_s = passes(score.duration_s);
+    let whole_s = score.duration_s;
+    // What begins at a moment begins on the beat, or as near to it as it is to keep to it.
+    let when = |second: f32| {
+        let at_s = passes(second);
+        course.beat().map_or(at_s, |(beat, strict)| {
+            // At the end the next round has it.
+            let latest = (beat.nearest_to(whole_s) - beat.place_s).max(0.0);
+            at_s + strict * (beat.nearest_to(at_s).clamp(0.0, latest) - at_s)
+        })
+    };
     for event in &mut score.events {
         event.start_s = when(event.start_s);
     }
+    // Two at one moment on one note are one.
+    score.events.dedup_by(|b, a| {
+        let one = b.start_s - a.start_s < 1e-3 && (b.hz / a.hz - 1.0).abs() < 1e-3;
+        if one {
+            a.amplitude = a.amplitude.max(b.amplitude);
+        }
+        one
+    });
     for event in &mut score.noise {
         event.start_s = when(event.start_s);
     }

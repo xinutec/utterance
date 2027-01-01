@@ -19,6 +19,7 @@
     clippy::while_float
 )]
 
+pub mod beat;
 pub mod consonants;
 pub mod course;
 pub mod dissonance;

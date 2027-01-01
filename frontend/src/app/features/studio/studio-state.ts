@@ -444,7 +444,10 @@ export class StudioState {
    */
   join(take: RecordingMeta, role: MoodChoice, { at, returns }: { at: number; returns: Returns }): void {
     const settings = this.settings();
-    const { mapping, knobs } = this.read(role.settings);
+    const { mapping, knobs: own } = this.read(role.settings);
+    // Whoever joins in keeps the beat there is.
+    const { beat } = settings.knobs;
+    const knobs = beat === undefined ? own : { ...own, beat };
     const joined: Joined = { take: take.id, mapping, knobs, path: null, level: JOINS_AT, muted: false, at, returns };
     // For all of it to be heard, or for long enough to meet the first in many places.
     const roundS = this.music()?.[0].part.roundS ?? take.durationS;

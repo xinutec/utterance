@@ -31,6 +31,11 @@ const CELLS_PER_REACH: f32 = 3.0;
 /// count.
 const LEAN: f32 = 0.6;
 
+/// How strict a beat is that the chords wait for, and how long after one the mouth has come to
+/// where it was going, in seconds.
+const KEPT: f32 = 0.5;
+const ARRIVAL_S: f32 = 0.1;
+
 /// Different notes in a chord. The triangle's three, then its nearest neighbours,
 /// which make it a seventh chord and then a ninth: past that it is a cluster.
 fn chord_size(params: &Params) -> usize {
@@ -75,11 +80,32 @@ fn walk(vp: &Voiceprint, heard: &Streams, course: &Course) -> Option<Vec<Triangl
     )
 }
 
+/// The same walk with a step at every beat and none between, where the beat is kept more than
+/// the speaker's own time.
+fn on_the_beat(path: Vec<Triangle>, course: &Course, hop_s: f32) -> Vec<Triangle> {
+    let Some((beat, _)) = course.beat().filter(|(_, strict)| *strict >= KEPT) else {
+        return path;
+    };
+    let count = |i: usize| beat.count(course.seconds(i as f32, hop_s));
+    // What the mouth has come to shortly after: a syllable sets in on its way there.
+    let arrived = (ARRIVAL_S / hop_s) as usize;
+    let mut held = path.first().copied();
+    (0..path.len())
+        .filter_map(|i| {
+            if i > 0 && count(i) != count(i - 1) {
+                held = path.get(i + arrived).or(path.last()).copied();
+            }
+            held
+        })
+        .collect()
+}
+
 /// The lattice field, or `None` when the voice spans no plane
 /// ([`Lattice::from_tuning`]) or the take has nothing in it.
 pub fn compose(vp: &Voiceprint, voice: &Voice, heard: &Streams, course: &Course) -> Option<Field> {
     let lattice = Lattice::from_tuning(&voice.tuning).ok()?;
     let path = walk(vp, heard, course)?;
+    let path = on_the_beat(path, course, vp.frame.hop_s);
     let count = course.most_voices();
 
     let voiced = |here: &Triangle, params: &Params| {
